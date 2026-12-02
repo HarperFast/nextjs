@@ -1,8 +1,13 @@
+import { hostname } from 'node:os';
 import { Suspense } from 'react';
 import { cacheLife, cacheTag } from 'next/cache';
 import { cookies } from 'next/headers';
 
-const NODE = () => process.env.RIG_NODE ?? 'unknown';
+/**
+ * The container's hostname, not `RIG_NODE`: from Next.js 16.5 a "use cache" key includes the value of
+ * every environment variable the cached code reads, so a per-node variable gives each node its own key.
+ */
+const NODE = () => hostname();
 
 /**
  * The new handler. The node that generated this value is baked into it, so when the page is served
