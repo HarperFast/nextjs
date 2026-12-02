@@ -4,8 +4,8 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { cookies } from 'next/headers';
 
 /**
- * The container's hostname, not `RIG_NODE`: from Next.js 16.5 a "use cache" key includes the value of
- * every environment variable the cached code reads, so a per-node variable gives each node its own key.
+ * Not an environment variable: a "use cache" key can include the values of the variables the cached
+ * code reads, so a per-node one would give each node its own key.
  */
 const NODE = () => hostname();
 
