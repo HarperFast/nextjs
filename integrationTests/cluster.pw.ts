@@ -85,8 +85,8 @@ test('a "use cache" entry written on A is served from B without regeneration', a
 	const key = bucket('cross-node');
 
 	const onA = await readRig(nodeA, key);
-	expect(onA['served-by']).toBe('nodeA');
-	expect(onA['cached-by']).toBe('nodeA');
+	expect(onA['served-by']).toBe(nodeA.name);
+	expect(onA['cached-by']).toBe(nodeA.name);
 
 	let onB: Record<string, string> = {};
 	await expect(async () => {
@@ -94,8 +94,8 @@ test('a "use cache" entry written on A is served from B without regeneration', a
 		expect(onB['cached-nonce']).toBe(onA['cached-nonce']);
 	}).toPass({ timeout: 20_000 });
 
-	expect(onB['served-by'], 'B must have served the request').toBe('nodeB');
-	expect(onB['cached-by'], "the value must carry A's identity, proving it crossed the cluster").toBe('nodeA');
+	expect(onB['served-by'], 'B must have served the request').toBe(nodeB.name);
+	expect(onB['cached-by'], "the value must carry A's identity, proving it crossed the cluster").toBe(nodeA.name);
 });
 
 test('per-entry cache lives replicate, so the non-writing node does not regenerate every read', async () => {
