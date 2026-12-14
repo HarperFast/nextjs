@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 
-import { buildIdOfKey, oldBuildSweepEnabled, sweepOtherBuilds, type BuildSweepDeps } from './buildSweep.js';
+import { buildIdOfKey, isOtherBuildsIsrRow, oldBuildSweepEnabled, sweepOtherBuilds, type BuildSweepDeps } from './buildSweep.js';
 
 /** A "use cache" key the way Next serializes it: `encodeReply([buildId, functionId, args])`. */
 function keyFor(buildId: string, props: unknown = { itemName: 'herozone' }) {
@@ -27,15 +27,20 @@ function makeTable<Row extends object>(rows: Array<Row & { id: string }>) {
 
 function makeDeps(
 	useCacheKeys: string[],
-	builds: Array<{ appName: string; buildId: string | null; status: string }>
-): BuildSweepDeps & { useCache: ReturnType<typeof makeTable>; logs: unknown[][] } {
+	builds: Array<{ appName: string; buildId: string | null; status: string }>,
+	isrKeys: string[] = []
+): BuildSweepDeps & { useCache: ReturnType<typeof makeTable>; isr: ReturnType<typeof makeTable>; logs: unknown[][] } {
 	const useCache = makeTable(useCacheKeys.map((id) => ({ id })));
+	const isr = makeTable(isrKeys.map((id) => ({ id })));
 	const buildInfo = makeTable(builds.map((build) => ({ id: build.appName, ...build })));
 	const logs: unknown[][] = [];
 	return {
 		useCache,
+		isr,
 		logs,
-		databases: { harperfast_nextjs: { nextjs_use_cache: useCache, nextjs_build_info: buildInfo } } as never,
+		databases: {
+			harperfast_nextjs: { nextjs_use_cache: useCache, nextjs_isr_cache: isr, nextjs_build_info: buildInfo },
+		} as never,
 		logger: { info: (...args: unknown[]) => logs.push(args), error: (...args: unknown[]) => logs.push(args) },
 		sleep: async () => {},
 	};
@@ -138,5 +143,55 @@ describe('sweepOtherBuilds', () => {
 
 	it('does nothing when the tables are not reachable', async () => {
 		assert.equal(await sweepOtherBuilds('current', { databases: {} as never }), 0);
+	});
+});
+
+// HarperFast/nextjs#96: the ISR handler keys a build's pages `<app>:<buildId>:<Next key>`, and its Data Cache
+// entries `<app>:<sha256>`.
+describe('isOtherBuildsIsrRow', () => {
+	const keep = new Set(['current', 'development']);
+	const FETCH_KEY = 'a'.repeat(64);
+
+	it("picks out another build's page rows and keeps the kept builds'", () => {
+		assert.equal(isOtherBuildsIsrRow('shop:old:/index', keep), true);
+		assert.equal(isOtherBuildsIsrRow('shop:old:/route-cache/APP_PAGE/abc/$/isr', keep), true);
+		assert.equal(isOtherBuildsIsrRow('shop:current:/index', keep), false);
+		assert.equal(isOtherBuildsIsrRow('shop:development:/index', keep), false);
+	});
+
+	it('picks out page rows written before build scoping, with or without the app prefix', () => {
+		assert.equal(isOtherBuildsIsrRow('shop:/index', keep), true);
+		assert.equal(isOtherBuildsIsrRow('/[[...page]]', keep), true);
+	});
+
+	it('never picks a Data Cache row', () => {
+		assert.equal(isOtherBuildsIsrRow(`shop:${FETCH_KEY}`, keep), false);
+		assert.equal(isOtherBuildsIsrRow(FETCH_KEY, keep), false);
+	});
+
+	it('reads the build from a truncated key', () => {
+		const truncated = `shop:old:/${'segment/'.repeat(200)}`.slice(0, 1480) + '\u0000#0123456789abcdef';
+		assert.equal(isOtherBuildsIsrRow(truncated, keep), true);
+	});
+});
+
+describe('sweepOtherBuilds on the ISR table', () => {
+	it("deletes other builds' and unscoped page rows, and keeps the kept builds' pages and all data", async () => {
+		const fetchRow = `home:${'b'.repeat(64)}`;
+		const deps = makeDeps(
+			[keyFor('old')],
+			[
+				{ appName: 'home', buildId: 'current', status: 'success' },
+				{ appName: 'plp', buildId: 'plp-build', status: 'success' },
+			],
+			['home:old:/index', 'home:/index', 'home:current:/index', 'plp:plp-build:/list', 'plp:plp-old:/list', fetchRow]
+		);
+
+		const deleted = await sweepOtherBuilds('current', deps);
+
+		assert.equal(deleted, 4);
+		assert.deepEqual(deps.useCache.deleted, [keyFor('old')]);
+		assert.deepEqual(deps.isr.deleted, ['home:old:/index', 'home:/index', 'plp:plp-old:/list']);
+		assert.deepEqual([...deps.isr.byId.keys()], ['home:current:/index', 'plp:plp-build:/list', fetchRow]);
 	});
 });

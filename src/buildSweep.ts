@@ -2,6 +2,7 @@ import type { databases as DatabasesType } from 'harper';
 
 const DATABASE = 'harperfast_nextjs';
 const USE_CACHE_TABLE = 'nextjs_use_cache';
+const ISR_TABLE = 'nextjs_isr_cache';
 const BUILD_INFO_TABLE = 'nextjs_build_info';
 
 /** Set to `true` (or `1`) to enable the sweep; it is off by default. */
@@ -57,6 +58,22 @@ export function buildIdOfKey(id: string): string | undefined {
 }
 
 /**
+ * Whether an ISR row (`nextjs_isr_cache`) holds rendered output no running build reads, given the builds to keep.
+ * The handler keys a build's output `<app>:<buildId>:<Next key>`, and Next's key for it always starts with `/`.
+ * Data Cache rows are `<app>:<Next key>` with a SHA-256 hex key, so they never match and are always kept. Rows
+ * from before build scoping (`<app>:/…`, and `/…` from before the app prefix) are read by no build.
+ */
+export function isOtherBuildsIsrRow(id: string, keep: ReadonlySet<string>): boolean {
+	if (id.startsWith('/')) return true;
+	const app = id.indexOf(':');
+	if (app < 0) return false;
+	const rest = id.slice(app + 1);
+	if (rest.startsWith('/')) return true;
+	const build = rest.indexOf(':/');
+	return build > 0 && !keep.has(rest.slice(0, build));
+}
+
+/**
  * Whether deleting earlier builds' entries is enabled. Opt-in, because it deletes rows on its own
  * schedule: entries from other builds are otherwise left to expire, up to a year.
  */
@@ -70,11 +87,12 @@ function defaultSleep(ms: number): Promise<void> {
 }
 
 /**
- * Delete the "use cache" entries written by a build no app on this instance runs any more. Next puts the
- * build ID in every key, so those entries can never be read again; left alone, each one stays until its
- * own `expire`, up to a year. The build IDs kept are `currentBuildId` and the latest successful build of
- * every app in `nextjs_build_info`, so apps sharing the database keep each other's entries. Returns the
- * number of entries deleted.
+ * Delete the "use cache" and ISR page entries written by a build no app on this instance runs any more.
+ * Next puts the build ID in every "use cache" key, and the ISR handler puts it in every page key, so those
+ * entries can never be read again; left alone, each one stays until its own `expire`, up to a year. The
+ * build IDs kept are `currentBuildId` and the latest successful build of every app in `nextjs_build_info`,
+ * so apps sharing the database keep each other's entries. ISR Data Cache entries are shared by every build
+ * and never deleted here. Returns the number of entries deleted.
  */
 export async function sweepOtherBuilds(currentBuildId: string, deps: BuildSweepDeps = {}): Promise<number> {
 	const databases = deps.databases ?? (globalThis as { databases?: typeof DatabasesType }).databases;
@@ -82,8 +100,9 @@ export async function sweepOtherBuilds(currentBuildId: string, deps: BuildSweepD
 		? (databases as unknown as Record<string, Record<string, unknown>>)[DATABASE]
 		: undefined;
 	const table = scope?.[USE_CACHE_TABLE] as SweepTable<KeyRow> | undefined;
+	const isrTable = scope?.[ISR_TABLE] as SweepTable<KeyRow> | undefined;
 	const buildInfo = scope?.[BUILD_INFO_TABLE] as SweepTable<BuildRow> | undefined;
-	if (!table || !buildInfo) return 0;
+	if (!buildInfo || (!table && !isrTable)) return 0;
 	const sleep = deps.sleep ?? defaultSleep;
 
 	const keep = new Set([currentBuildId, DEV_BUILD_ID]);
@@ -91,12 +110,31 @@ export async function sweepOtherBuilds(currentBuildId: string, deps: BuildSweepD
 		if (row.status === 'success' && row.buildId) keep.add(row.buildId);
 	}
 
-	const ids: string[] = [];
-	for await (const row of table.search({ conditions: [], select: ['id'] })) {
-		const buildId = buildIdOfKey(row.id);
-		if (buildId !== undefined && !keep.has(buildId)) ids.push(row.id);
+	const useCacheIds: string[] = [];
+	if (table) {
+		for await (const row of table.search({ conditions: [], select: ['id'] })) {
+			const buildId = buildIdOfKey(row.id);
+			if (buildId !== undefined && !keep.has(buildId)) useCacheIds.push(row.id);
+		}
+	}
+	const isrIds: string[] = [];
+	if (isrTable) {
+		for await (const row of isrTable.search({ conditions: [], select: ['id'] })) {
+			if (isOtherBuildsIsrRow(row.id, keep)) isrIds.push(row.id);
+		}
 	}
 
+	const useCacheDeleted = table ? await deleteRows(table, useCacheIds, sleep) : 0;
+	const isrDeleted = isrTable ? await deleteRows(isrTable, isrIds, sleep) : 0;
+
+	const logger = deps.logger ?? (globalThis as { logger?: BuildSweepDeps['logger'] }).logger ?? console;
+	logger.info?.(
+		`[@harperfast/nextjs] deleted ${useCacheDeleted} "use cache" and ${isrDeleted} ISR page entries from builds other than ${[...keep].join(', ')}`
+	);
+	return useCacheDeleted + isrDeleted;
+}
+
+async function deleteRows(table: SweepTable<KeyRow>, ids: string[], sleep: (ms: number) => Promise<void>): Promise<number> {
 	let deleted = 0;
 	for (let start = 0; start < ids.length; start += SWEEP_CHUNK_SIZE) {
 		const batch = ids.slice(start, start + SWEEP_CHUNK_SIZE);
@@ -111,8 +149,5 @@ export async function sweepOtherBuilds(currentBuildId: string, deps: BuildSweepD
 		);
 		if (start + SWEEP_CHUNK_SIZE < ids.length) await sleep(Math.floor(Math.random() * SWEEP_CHUNK_PAUSE_MAX_MS));
 	}
-
-	const logger = deps.logger ?? (globalThis as { logger?: BuildSweepDeps['logger'] }).logger ?? console;
-	logger.info?.(`[UseCacheHandler] deleted ${deleted} "use cache" entries from builds other than ${[...keep].join(', ')}`);
 	return deleted;
 }

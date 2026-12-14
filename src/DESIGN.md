@@ -16,6 +16,12 @@ Namespaces and ownership markers are retained for operator-managed cleanup after
 
 `VersionedCacheHandler.test.ts` exercises installed Next14/15/16 caches against real files and fresh processes. `integrationTests/next-16-versioned-cache.pw.ts` holds a real regeneration across the swap and verifies the new build and persistence after restarts.
 
+# ISR entries scoped to a build
+
+`CacheHandler.cts` keys rendered entries `<app>:<buildId>:<key>` and Data Cache entries `<app>:<key>` ([#96](https://github.com/HarperFast/nextjs/issues/96)). A page shell names the build's JS chunks, so a later build must never read it. `set` carries no kind, so the handler splits calls the way Next splits its own route and fetch storage: on `set`, `fetchCache: true` (or an `IMAGE` value) is shared; on `get`, `kind` `FETCH`/`IMAGE` (or Next 14's `kindHint: 'fetch'`) is shared. Anything else is build output, so an unrecognized shape costs a render rather than serving another build's output.
+
+The build ID is `.next/BUILD_ID`, read by `plugin.ts` and registered with the app's namespace in `cacheNamespace.cts`; the handler resolves both from `serverDistDir`. Dev registers none, because Next sends the handler no rendered entries in dev. A handler with no build ID caches no rendered entries. The artifact digest the versioned cache uses would also catch a reused `BUILD_ID`, but it hashes `.next/server` on every worker start and would split nodes that share a `generateBuildId` on purpose. Keys rather than a `buildId` column, so a rolling deploy does not thrash one row between builds, and a rollback finds its rows. Tags stay unscoped. The opt-in old-build sweep in `buildSweep.ts` deletes other builds' and unscoped page rows. Plan: `docs/plans/2026-12-14-isr-build-versioning.md`.
+
 # Reload on a missing server action
 
 `actionReload.ts` turns Next.js 16's missing-action response into a full page load of the current page. Next.js answers an action ID the build doesn't have with `x-nextjs-action-not-found: 1`, and its client throws `UnrecognizedActionError`. `plugin.ts` wraps the response's `setHeader` on fetch-action POSTs only; when Next.js sets that exact marker, the wrapper sets `x-action-redirect: <page>;replace` instead and keeps Next's status and body. The Next.js 16 client rejects the action with a redirect error and does a hard navigation. The action never ran, so the reload loses only client state.

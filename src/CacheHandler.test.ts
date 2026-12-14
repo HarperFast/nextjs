@@ -39,7 +39,17 @@ interface InvalidationStorage {
 	failSearch?: boolean;
 }
 
-/** `records` are keyed as Next.js keys them; unless `application` is null, the worker serves that one application. */
+const BUILD_ID = 'build-1';
+
+function isSharedRecord(record: StoredRecord): boolean {
+	return ['FETCH', 'IMAGE'].includes((record.data as { kind?: string } | undefined)?.kind as string);
+}
+
+/**
+ * `records` are keyed as Next.js keys them, and stored the way the handler would: a page under the build that wrote
+ * it, Data Cache entries under the app alone. Unless `application` is null, the worker serves that one application,
+ * built as `BUILD_ID`.
+ */
 function installDatabases(
 	records: Record<string, StoredRecord> = {},
 	invalidation: InvalidationStorage = {},
@@ -47,8 +57,13 @@ function installDatabases(
 ) {
 	cacheNamespaces.resetCacheNamespacesForTesting();
 	if (application !== null) {
-		cacheNamespaces.registerCacheNamespace(`/srv/components/${application}`, application);
-		records = Object.fromEntries(Object.entries(records).map(([key, record]) => [`${application}:${key}`, record]));
+		cacheNamespaces.registerCacheNamespace(`/srv/components/${application}`, application, BUILD_ID);
+		records = Object.fromEntries(
+			Object.entries(records).map(([key, record]) => [
+				isSharedRecord(record) ? `${application}:${key}` : `${application}:${BUILD_ID}:${key}`,
+				record,
+			])
+		);
 	}
 	const puts: Array<{ key: string; value: Record<string, unknown>; context?: { expiresAt?: number } }> = [];
 	const invalidationPuts: Array<{ key: string; value: Record<string, unknown> }> = [];
@@ -394,8 +409,8 @@ describe('HarperCacheHandler keeps each application\'s entries apart', () => {
 
 	it("never serves a pull request preview's render to production, or the reverse", async () => {
 		installDatabases({}, {}, noApplication);
-		cacheNamespaces.registerCacheNamespace('/srv/components/shop', 'shop');
-		cacheNamespaces.registerCacheNamespace('/srv/components/shop-pr-7', 'shop-pr-7');
+		cacheNamespaces.registerCacheNamespace('/srv/components/shop', 'shop', 'b1');
+		cacheNamespaces.registerCacheNamespace('/srv/components/shop-pr-7', 'shop-pr-7', 'b1');
 		const production = new HarperCacheHandler({ serverDistDir: '/srv/components/shop/.next/server' });
 		const preview = new HarperCacheHandler({ serverDistDir: '/srv/components/shop-pr-7/.next/server' });
 
@@ -411,45 +426,45 @@ describe('HarperCacheHandler keeps each application\'s entries apart', () => {
 
 	it('finds the application of an app nested in another, of any distDir, and of a directory given unnormalized', async () => {
 		const { puts } = installDatabases({}, {}, noApplication);
-		cacheNamespaces.registerCacheNamespace('/srv/components/outer/', 'outer');
-		cacheNamespaces.registerCacheNamespace('/srv/components/outer/inner', 'inner');
+		cacheNamespaces.registerCacheNamespace('/srv/components/outer/', 'outer', 'b1');
+		cacheNamespaces.registerCacheNamespace('/srv/components/outer/inner', 'inner', 'b1');
 
 		await new HarperCacheHandler({ serverDistDir: '/srv/components/outer/inner/build/server' }).set('/a', page('x') as never, pageCtx);
 		await new HarperCacheHandler({ serverDistDir: '/srv/components/outer/./.next/server' }).set('/a', page('y') as never, pageCtx);
 
 		assert.deepEqual(
 			puts.map((put) => put.key),
-			['inner:/a', 'outer:/a']
+			['inner:b1:/a', 'outer:b1:/a']
 		);
 	});
 
 	it("uses the worker's only application when Next.js passes no serverDistDir", async () => {
 		const { puts } = installDatabases({}, {}, noApplication);
-		const shop = cacheNamespaces.registerCacheNamespace('/srv/components/shop', 'shop');
-		cacheNamespaces.registerCacheNamespace('/srv/components/shop-pr-7', 'shop-pr-7');
+		const shop = cacheNamespaces.registerCacheNamespace('/srv/components/shop', 'shop', 'b1');
+		cacheNamespaces.registerCacheNamespace('/srv/components/shop-pr-7', 'shop-pr-7', 'b1');
 		cacheNamespaces.unregisterCacheNamespace('/srv/components/shop', shop);
 
 		await new HarperCacheHandler().set('/a', page('x') as never, pageCtx);
 
-		assert.equal(puts[0].key, 'shop-pr-7:/a');
+		assert.equal(puts[0].key, 'shop-pr-7:b1:/a');
 	});
 
 	it("leaves a retried load's registration when the earlier load fails afterwards", async () => {
 		const { puts } = installDatabases({}, {}, noApplication);
-		const failedLoad = cacheNamespaces.registerCacheNamespace('/srv/components/shop', 'shop');
-		cacheNamespaces.registerCacheNamespace('/srv/components/shop', 'shop');
+		const failedLoad = cacheNamespaces.registerCacheNamespace('/srv/components/shop', 'shop', 'b1');
+		cacheNamespaces.registerCacheNamespace('/srv/components/shop', 'shop', 'b1');
 		cacheNamespaces.unregisterCacheNamespace('/srv/components/shop', failedLoad);
 
 		await new HarperCacheHandler({ serverDistDir: '/srv/components/shop/.next/server' }).set('/a', page('x') as never, pageCtx);
 
-		assert.equal(puts[0].key, 'shop:/a');
+		assert.equal(puts[0].key, 'shop:b1:/a');
 	});
 
 	it('caches nothing when it cannot tell the application, rather than share a key', async () => {
 		const { puts } = installDatabases({}, {}, noApplication);
 		const unknownDirectory = new HarperCacheHandler({ serverDistDir: '/elsewhere/.next/server' });
-		cacheNamespaces.registerCacheNamespace('/srv/components/one', 'one');
-		cacheNamespaces.registerCacheNamespace('/srv/components/two', 'two');
+		cacheNamespaces.registerCacheNamespace('/srv/components/one', 'one', 'b1');
+		cacheNamespaces.registerCacheNamespace('/srv/components/two', 'two', 'b1');
 		const ambiguous = new HarperCacheHandler();
 
 		for (const handler of [unknownDirectory, ambiguous]) {
@@ -468,5 +483,123 @@ describe('HarperCacheHandler keeps each application\'s entries apart', () => {
 
 		assert.ok(Buffer.byteLength(puts[0].key, 'utf8') <= 1500);
 		assert.equal(((await handler.get(longKey, pageCtx)) as { value: { html: string } } | null)?.value.html, 'x');
+	});
+});
+
+// HarperFast/nextjs#96: a page entry holds HTML that names the build's JS chunks, which the next build deletes.
+describe('HarperCacheHandler keeps each build\'s rendered output apart', () => {
+	const page = (html: string, tags: string[] = []) => ({ ...appPage(tags), html });
+	const htmlOf = (entry: unknown) => (entry as { value?: { html?: string } } | null)?.value?.html;
+	const deploy = (buildId?: string) => cacheNamespaces.registerCacheNamespace('/srv/components/app', 'app', buildId);
+	const setPage = { cacheControl: { revalidate: 60, expire: 3600 } } as never;
+	const setFetch = { fetchCache: true, tags: [] } as never;
+
+	beforeEach(() => {
+		resetInvalidationStateForTesting();
+		useTagsManifestModuleForTesting(NEXT_16_MANIFEST);
+	});
+	afterEach(() => cacheNamespaces.resetCacheNamespacesForTesting());
+
+	it("never serves the previous build's page shell to the next build", async () => {
+		const { puts } = installDatabases();
+		await new HarperCacheHandler().set('/index', page('build-1 shell') as never, setPage);
+
+		deploy('build-2');
+		const next = new HarperCacheHandler();
+
+		assert.equal(await next.get('/index', pageCtx), null, "build-1's shell references chunks build-2 no longer has");
+		await next.set('/index', page('build-2 shell') as never, setPage);
+		assert.equal(htmlOf(await next.get('/index', pageCtx)), 'build-2 shell');
+		assert.deepEqual(
+			puts.map((put) => put.key),
+			['app:build-1:/index', 'app:build-2:/index']
+		);
+	});
+
+	it('finds a build\'s own pages again after a rollback, and the newer build keeps its own', async () => {
+		installDatabases();
+		await new HarperCacheHandler().set('/index', page('build-1 shell') as never, setPage);
+		deploy('build-2');
+		await new HarperCacheHandler().set('/index', page('build-2 shell') as never, setPage);
+
+		deploy(BUILD_ID);
+		assert.equal(htmlOf(await new HarperCacheHandler().get('/index', pageCtx)), 'build-1 shell');
+		deploy('build-2');
+		assert.equal(htmlOf(await new HarperCacheHandler().get('/index', pageCtx)), 'build-2 shell');
+	});
+
+	it('scopes route handlers and Pages Router entries, including a redirect read back as PAGES', async () => {
+		const { puts } = installDatabases();
+		const handler = new HarperCacheHandler();
+		await handler.set('/api/data', { kind: 'APP_ROUTE', body: 'x' } as never, setPage);
+		await handler.set('/legacy', { kind: 'PAGES', html: 'x' } as never, setPage);
+		await handler.set('/moved', { kind: 'REDIRECT', props: {} } as never, setPage);
+
+		assert.deepEqual(
+			puts.map((put) => put.key),
+			['app:build-1:/api/data', 'app:build-1:/legacy', 'app:build-1:/moved']
+		);
+		assert.notEqual(await handler.get('/moved', { kind: 'PAGES', isFallback: false } as never), null);
+		deploy('build-2');
+		assert.equal(await new HarperCacheHandler().get('/moved', { kind: 'PAGES', isFallback: false } as never), null);
+	});
+
+	it('shares fetch() and unstable_cache data between builds', async () => {
+		const { puts } = installDatabases();
+		await new HarperCacheHandler().set('5f1c0d8e', fetchValue() as never, setFetch);
+
+		deploy('build-2');
+
+		assert.notEqual(await new HarperCacheHandler().get('5f1c0d8e', fetchCtx([])), null);
+		assert.equal(puts[0].key, 'app:5f1c0d8e');
+	});
+
+	it("shares Next.js 14's Data Cache, which it reads with kindHint rather than kind", async () => {
+		const { puts } = installDatabases();
+		await new HarperCacheHandler().set('5f1c0d8e', fetchValue() as never, setFetch);
+
+		deploy('build-2');
+
+		assert.notEqual(await new HarperCacheHandler().get('5f1c0d8e', { kindHint: 'fetch', tags: [], softTags: [] } as never), null);
+		assert.equal(puts[0].key, 'app:5f1c0d8e');
+	});
+
+	it('shares optimized images between builds', async () => {
+		const { puts } = installDatabases();
+		const image = { kind: 'IMAGE', etag: 'e', extension: 'webp', revalidate: 60 };
+		await new HarperCacheHandler().set('img-key', image as never, { cacheControl: { revalidate: 60 } } as never);
+
+		deploy('build-2');
+
+		assert.notEqual(await new HarperCacheHandler().get('img-key', { kind: 'IMAGE', isFallback: false } as never), null);
+		assert.equal(puts[0].key, 'app:img-key');
+	});
+
+	it('caches no pages without a build ID, as under next dev, but still caches data', async () => {
+		const { puts } = installDatabases({}, {}, { application: null });
+		deploy(undefined);
+		const handler = new HarperCacheHandler();
+
+		await handler.set('/index', page('dev') as never, setPage);
+		await handler.set('5f1c0d8e', fetchValue() as never, setFetch);
+
+		assert.deepEqual(
+			puts.map((put) => put.key),
+			['app:5f1c0d8e']
+		);
+		assert.equal(await handler.get('/index', pageCtx), null);
+		assert.notEqual(await handler.get('5f1c0d8e', fetchCtx([])), null);
+	});
+
+	it("lets one build's revalidateTag reach another build's pages", async () => {
+		installDatabases();
+		await new HarperCacheHandler().set('/products', page('build-1', ['products']) as never, setPage);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+
+		deploy('build-2');
+		await new HarperCacheHandler().revalidateTag('products');
+		deploy(BUILD_ID);
+
+		assert.equal(await new HarperCacheHandler().get('/products', pageCtx), null, 'a rollback must not revive an invalidated page');
 	});
 });
