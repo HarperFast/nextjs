@@ -2,6 +2,11 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
 
 import { createRequire } from 'node:module';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { pageBuildKey } from './pageBuildKey.js';
 
 import {
 	cacheInvalidations,
@@ -490,7 +495,7 @@ describe('HarperCacheHandler keeps each application\'s entries apart', () => {
 describe('HarperCacheHandler keeps each build\'s rendered output apart', () => {
 	const page = (html: string, tags: string[] = []) => ({ ...appPage(tags), html });
 	const htmlOf = (entry: unknown) => (entry as { value?: { html?: string } } | null)?.value?.html;
-	const deploy = (buildId?: string) => cacheNamespaces.registerCacheNamespace('/srv/components/app', 'app', buildId);
+	const deploy = (buildKey?: string) => cacheNamespaces.registerCacheNamespace('/srv/components/app', 'app', buildKey);
 	const setPage = { cacheControl: { revalidate: 60, expire: 3600 } } as never;
 	const setFetch = { fetchCache: true, tags: [] } as never;
 
@@ -514,6 +519,33 @@ describe('HarperCacheHandler keeps each build\'s rendered output apart', () => {
 			puts.map((put) => put.key),
 			['app:build-1:/index', 'app:build-2:/index']
 		);
+	});
+
+	// The key comes from pageBuildKey, not BUILD_ID alone: `generateBuildId` (or a deployment ID shared by nodes that
+	// each build) can give two builds one BUILD_ID while their chunks differ.
+	it("never serves a page between builds that share a BUILD_ID but not their chunks, and shares it when they match", async () => {
+		const root = await mkdtemp(join(tmpdir(), 'nextjs-cache-handler-'));
+		try {
+			const dist = async (name: string, chunk: string) => {
+				await mkdir(join(root, name, '.next', 'static', 'chunks'), { recursive: true });
+				await writeFile(join(root, name, '.next', 'static', 'chunks', chunk), '');
+				return join(root, name, '.next');
+			};
+			const nodeA = await pageBuildKey(await dist('a', 'layout-46eb.js'), 'deployment-7');
+			const nodeB = await pageBuildKey(await dist('b', 'layout-77aa.js'), 'deployment-7');
+			const nodeC = await pageBuildKey(await dist('c', 'layout-46eb.js'), 'deployment-7');
+
+			installDatabases();
+			deploy(nodeA);
+			await new HarperCacheHandler().set('/index', page('node A shell') as never, setPage);
+
+			deploy(nodeB);
+			assert.equal(await new HarperCacheHandler().get('/index', pageCtx), null, "node A's shell names a chunk node B lacks");
+			deploy(nodeC);
+			assert.equal(htmlOf(await new HarperCacheHandler().get('/index', pageCtx)), 'node A shell');
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
 	});
 
 	it('finds a build\'s own pages again after a rollback, and the newer build keeps its own', async () => {

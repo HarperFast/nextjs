@@ -7,11 +7,22 @@ Status: implemented on branch `fix/isr-cache-build-scope`. Next.js claims are ch
 - **Choose option B**: put the build ID in the key of build-dependent entries, as `<app>:<buildId>:<Next key>`. Data Cache entries keep `<app>:<Next key>`.
 - A new build cannot read the previous build's page shell, so it never serves HTML that points at deleted chunks.
 - Rolling deploys don't thrash, and a rollback finds its build's entries again. The cost is orphaned rows from old builds.
-- **Identity:** use `.next/BUILD_ID`, read by the plugin and registered with the app's cache namespace. The artifact digest is not used. A constant `generateBuildId` defeats the fix; the README says so.
+- **Identity (revised 2026-12-15, see below):** `<BUILD_ID>.<digest of the file names under .next/static>`, computed by the plugin and registered with the app's cache namespace. A `BUILD_ID` shared by builds with different chunks no longer defeats the fix.
 - **Scoped entries:** `APP_PAGE`, `APP_ROUTE`, `PAGES`, and `REDIRECT` (which is read as `PAGES`). **Shared:** `FETCH` (`fetch()`, `unstable_cache`) and `IMAGE`.
 - Tags stay unscoped, so `revalidateTag`, `revalidatePath`, tombstones and tag sweeps reach every build's rows. Nothing in `cacheInvalidation.cts` changes.
-- **Cleanup:** old rows lapse through the table's 7-day `expiration`, or their own `expire` (up to a year). The opt-in `HARPER_NEXTJS_SWEEP_OLD_BUILDS` sweep also deletes ISR rows from other builds and legacy unscoped page rows.
+- **Cleanup (revised 2026-12-15):** old rows lapse through the table's 7-day `expiration`, or their own `expire` (up to a year). This change does not extend the sweep.
 - **Migration:** existing `<app>:<key>` page rows are never read again. Each page renders once after the upgrade. No manual step is needed.
+
+## Revision, 2026-12-15
+
+Sections 3, 5, 7 and 8 below describe the first implementation. Two things changed after review on [#96](https://github.com/HarperFast/nextjs/issues/96#issuecomment-7710669797):
+
+- **Identity is no longer `BUILD_ID` alone.** [#82](https://github.com/HarperFast/nextjs/issues/82) is weighing setting `BUILD_ID` to Harper's deployment ID on every node that builds. Those nodes would share an ID while webpack may name chunks differently: Ethan saw 1 of 8 chunk names differ between two Turbopack builds with a random action key, and nobody has checked webpack. Keyed by `BUILD_ID` alone, they would serve each other shells naming chunks they lack, which is #96 between nodes.
+  - The key is now `<BUILD_ID>.<first 16 hex of sha256 over the sorted relative paths under .next/static>` (`src/pageBuildKey.ts`).
+  - Next names static files by content hash, so the names stand in for the contents: same files share pages, any difference separates them.
+  - Only names are listed. Nothing is read or hashed from `.next/server`, which was the Section 3 objection to the artifact digest. Nodes that share a `generateBuildId` on purpose still share pages when their chunks match.
+  - Next 16 writes no `app-build-manifest.json` (checked on a 16.3.3 webpack build), so hashing `build-manifest.json` with it would have missed the per-route chunks listed in `page_client-reference-manifest.js`. Listing `.next/static` covers webpack and Turbopack, CSS and fonts too.
+- **The sweep is out of scope.** Extending `HARPER_NEXTJS_SWEEP_OLD_BUILDS` to page rows goes in the same code [#94](https://github.com/HarperFast/nextjs/issues/94) reports deleting live `'use cache'` entries on 16.4+, so it moves to #94's fix. `buildSweep.ts` is unchanged from `main`. Old page rows expire on their own.
 
 ## 1. Which kinds depend on the build
 

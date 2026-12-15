@@ -12,8 +12,11 @@ import { resolve, sep } from 'node:path';
 export interface CacheNamespace {
 	/** `<application>:`, prepended to every key. */
 	prefix: string;
-	/** The build being served, which scopes entries holding its rendered output; absent under `next dev`. */
-	buildId?: string;
+	/**
+	 * The build being served (`<BUILD_ID>.<digest of its static file names>`, see `pageBuildKey.ts`), which scopes
+	 * entries holding its rendered output; absent under `next dev`.
+	 */
+	buildKey?: string;
 }
 
 interface Registry {
@@ -26,11 +29,11 @@ const nativeGlobal = globalThis as unknown as Record<symbol, Registry>;
 const registry = (nativeGlobal[registryKey] ??= { namespaces: new Map(), lookups: new Map() });
 
 /** Returns the registration, which only `unregisterCacheNamespace` with the same value removes. */
-export function registerCacheNamespace(appDirectory: string, applicationName: string, buildId?: string | null): object {
+export function registerCacheNamespace(appDirectory: string, applicationName: string, buildKey?: string | null): object {
 	const owner = {};
 	registry.namespaces.set(resolve(appDirectory) + sep, {
 		prefix: `${applicationName}:`,
-		...(buildId ? { buildId } : {}),
+		...(buildKey ? { buildKey } : {}),
 		owner,
 	});
 	registry.lookups.clear();
@@ -69,14 +72,14 @@ function getLogger(): { warn?(...args: unknown[]): void } {
 	return (globalThis as { logger?: { warn?(...args: unknown[]): void } }).logger ?? console;
 }
 
-function publicNamespace({ prefix, buildId }: CacheNamespace): CacheNamespace {
-	return buildId === undefined ? { prefix } : { prefix, buildId };
+function publicNamespace({ prefix, buildKey }: CacheNamespace): CacheNamespace {
+	return buildKey === undefined ? { prefix } : { prefix, buildKey };
 }
 
 function onlyNamespace(): CacheNamespace | null {
 	const distinct = new Map<string, CacheNamespace>();
 	for (const namespace of registry.namespaces.values()) {
-		distinct.set(`${namespace.prefix}\u0000${namespace.buildId ?? ''}`, publicNamespace(namespace));
+		distinct.set(`${namespace.prefix}\u0000${namespace.buildKey ?? ''}`, publicNamespace(namespace));
 	}
 	return distinct.size === 1 ? distinct.values().next().value! : null;
 }

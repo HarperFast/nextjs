@@ -104,14 +104,16 @@ function writesBuildOutput(data: unknown, ctx: unknown): boolean {
 }
 
 /**
- * `<app>:<buildId>:<key>` for build output, `<app>:<key>` for shared entries. Undefined when a build output key has no
- * build to scope it to (`next dev`, which never sends one, or a registration without a BUILD_ID): such an entry is
- * not cached rather than shared between builds.
+ * `<app>:<buildKey>:<key>` for build output, `<app>:<key>` for shared entries. The build key is the BUILD_ID plus a
+ * digest of the build's static file names (`pageBuildKey.ts`), so builds that share a BUILD_ID but not their chunks
+ * never read each other's pages. Undefined when a build output key has no build to scope it to (`next dev`, which
+ * never sends one, or a registration without a build key): such an entry is not cached rather than shared between
+ * builds.
  */
 function storageKeyFor(namespace: CacheNamespace, key: string, buildOutput: boolean): string | undefined {
 	if (!buildOutput) return toStorageKey(namespace.prefix + key);
-	if (namespace.buildId === undefined) return undefined;
-	return toStorageKey(`${namespace.prefix}${namespace.buildId}:${key}`);
+	if (namespace.buildKey === undefined) return undefined;
+	return toStorageKey(`${namespace.prefix}${namespace.buildKey}:${key}`);
 }
 
 function isExpired(record: { lastModified?: number; expire?: number }): boolean {

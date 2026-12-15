@@ -37,9 +37,12 @@ async function isrRowIds(node: FixtureInstance): Promise<string[]> {
 	return ((await response.json()) as Array<{ id: string }>).map((row) => row.id).filter((id) => id.includes(PAGE));
 }
 
-/** Whether a row of `build` holds this page; Next 16.3.8+ wraps the path as `/route-cache/APP_PAGE/<sha>/$<path>`. */
+/**
+ * Whether a row of the build with this BUILD_ID holds this page. Rows are keyed `<app>:<BUILD_ID>.<digest>:<key>`, and
+ * Next 16.3.8+ wraps the path as `/route-cache/APP_PAGE/<sha>/$<path>`.
+ */
 function hasPageRow(ids: string[], build: string): boolean {
-	return ids.some((id) => id.startsWith(`${FIXTURE}:${build}:/`) && id.endsWith(PAGE));
+	return ids.some((id) => new RegExp(`^${FIXTURE}:${build}\\.[0-9a-f]{16}:/`).test(id) && id.endsWith(PAGE));
 }
 
 async function getPage(node: FixtureInstance) {
@@ -83,7 +86,7 @@ test("a rebuilt app serves its own page shell, never the previous build's", asyn
 			expect.soft(response.headers.get('content-type'), chunk).toMatch(/javascript/);
 		}
 
-		// The new build keeps its own row; the old build's row is left for expiry or the opt-in sweep.
+		// The new build keeps its own row; the old build's row is left to expire (cleanup is #94's sweep work).
 		await expect.poll(async () => hasPageRow(await isrRowIds(node), after)).toBe(true);
 		expect(hasPageRow(await isrRowIds(node), before)).toBe(true);
 	} finally {

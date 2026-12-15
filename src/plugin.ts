@@ -19,6 +19,7 @@ import { reloadOnMissingAction } from './actionReload.js';
 import { createNextHttpHandler, type NextRequestHandler } from './requestHandoff.js';
 import { OLD_BUILD_SWEEP_DELAY_MS, oldBuildSweepEnabled, sweepOtherBuilds } from './buildSweep.js';
 import { prebuiltBuildId } from './prebuilt.js';
+import { pageBuildKey } from './pageBuildKey.js';
 
 import type NextModule14 from 'next-14';
 import type NextBuildModule14 from 'next-14/dist/cli/next-build.d.ts';
@@ -173,6 +174,23 @@ function getBuildId(scope: Scope) {
 	}
 }
 
+/**
+ * The key that scopes this app's rendered pages to the build that rendered them (#96); see pageBuildKey. Undefined
+ * caches no rendered pages: under `next dev`, which sends the handler none and writes no BUILD_ID of its own (a
+ * leftover one from an earlier production build must not be used), and when the build cannot be identified.
+ */
+async function getPageBuildKey(scope: Scope, config: NextPluginConfig): Promise<string | undefined> {
+	if (config.dev) return undefined;
+	const buildId = getBuildId(scope);
+	if (buildId === null) return undefined;
+	try {
+		return await pageBuildKey(join(scope.directory, '.next'), buildId);
+	} catch (error) {
+		scope.logger.warn?.('Could not identify the build\'s static files, so its rendered pages are not cached: ', error);
+		return undefined;
+	}
+}
+
 export async function handleApplication(scope: Scope) {
 	scope.logger.debug?.(`Handling Next.js Application ${scope.appName} as ${scope.directory}`);
 	const config = resolveConfig(scope);
@@ -270,7 +288,7 @@ export async function handleApplication(scope: Scope) {
 type WorkerServer = { workerIndex?: number } | undefined;
 
 /**
- * Clear out "use cache" and ISR page entries left by earlier builds (see sweepOtherBuilds), once per node — on worker
+ * Clear out "use cache" entries left by earlier builds (see sweepOtherBuilds), once per node — on worker
  * 0 — and only after a rolling restart has had time to reach the other nodes. Where the worker index is
  * not exposed every worker sweeps: repeated work, but deleting an already-deleted entry is harmless.
  */
@@ -283,7 +301,7 @@ function scheduleOldBuildSweep(scope: Scope) {
 	if (workerIndex !== undefined && workerIndex !== 0) return;
 	setTimeout(() => {
 		sweepOtherBuilds(buildId).catch((error) => {
-			scope.logger.error?.('Failed to delete "use cache" and ISR page entries from earlier builds; they are left to expire: ', error);
+			scope.logger.error?.('Failed to delete "use cache" entries from earlier builds; they are left to expire: ', error);
 		});
 	}, OLD_BUILD_SWEEP_DELAY_MS).unref();
 }
@@ -422,13 +440,7 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 	}
 
 	const cacheNamespaces = createRequire(import.meta.url)('./cacheNamespace.cjs') as typeof import('./cacheNamespace.cjs');
-	// The build ID scopes rendered pages to the build that rendered them (#96). `next dev` sends the handler no pages
-	// and writes no BUILD_ID of its own, so a leftover one from an earlier production build is not registered.
-	const cacheNamespace = cacheNamespaces.registerCacheNamespace(
-		scope.directory,
-		scope.appName,
-		config.dev ? undefined : getBuildId(scope)
-	);
+	const cacheNamespace = cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, await getPageBuildKey(scope, config));
 	let nextConfig: { basePath?: string; cacheHandler?: string; distDir?: string } | undefined;
 	try {
 		await app.prepare();
