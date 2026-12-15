@@ -17,6 +17,7 @@ import type { databases as DatabasesType } from 'harper';
 import { cacheNamespaceFor, type CacheNamespace } from './cacheNamespace.cjs';
 import { toStorageKey } from './storageKey.cjs';
 import {
+	DEFAULT_CACHE_TTL_MS,
 	entryExpiresAt,
 	initializeInvalidationSubscription,
 	nextServesStaleTags,
@@ -83,33 +84,22 @@ function canServeStale(data: unknown): boolean {
 // a replicated Data Cache is for, and stock Next keeps them across rebuilds too.
 const SHARED_KINDS = new Set(['FETCH', 'IMAGE']);
 
-/**
- * Whether a read is of the build's own rendered output (pages, route handlers, Pages Router entries and their
- * redirects), which only the build that wrote it may read: a page shell names the build's JS chunks, and a later
- * build has deleted them. Next 15+ passes `kind`; Next 14 passes `kindHint: 'fetch'` for the Data Cache. Anything
- * unrecognized is treated as build output, where a wrong guess costs a render rather than serving another build's.
- */
+// Next 14 marks Data Cache reads with `kindHint: 'fetch'` rather than `kind`. An unrecognized shape counts as build
+// output: a wrong guess then costs a render rather than serving another build's page.
 function readsBuildOutput(ctx: unknown): boolean {
 	const { kind, kindHint } = (ctx ?? {}) as { kind?: unknown; kindHint?: unknown };
 	return !(SHARED_KINDS.has(kind as string) || kindHint === 'fetch');
 }
 
-/**
- * The write-side counterpart of `readsBuildOutput`. `set` carries no kind: Next marks Data Cache writes
- * `fetchCache: true` (the same flag it splits its own route and fetch storage on), and an image by its value.
- */
+// `set` carries no kind: Next marks Data Cache writes `fetchCache: true`, the flag it splits its own route and fetch
+// storage on, and an image only by its value.
 function writesBuildOutput(data: unknown, ctx: unknown): boolean {
 	if ((ctx as { fetchCache?: unknown } | undefined)?.fetchCache === true) return false;
 	return !SHARED_KINDS.has((data as { kind?: string } | null)?.kind as string);
 }
 
-/**
- * `<app>:<buildKey>:<key>` for build output, `<app>:<key>` for shared entries. The build key is the BUILD_ID plus a
- * digest of the build's static file names (`pageBuildKey.ts`), so builds that share a BUILD_ID but not their chunks
- * never read each other's pages. Undefined when a build output key has no build to scope it to (`next dev`, which
- * never sends one, or a registration without a build key): such an entry is not cached rather than shared between
- * builds.
- */
+// Undefined for build output with no build to scope it to: such an entry is not cached rather than shared between
+// builds.
 function storageKeyFor(namespace: CacheNamespace, key: string, buildOutput: boolean): string | undefined {
 	if (!buildOutput) return toStorageKey(namespace.prefix + key);
 	if (namespace.buildKey === undefined) return undefined;
@@ -181,7 +171,8 @@ export default class HarperCacheHandler implements CacheHandler {
 	): Promise<void> {
 		const databases = getDatabases();
 		if (!databases || this.namespace === undefined) return;
-		const storageKey = storageKeyFor(this.namespace, key, writesBuildOutput(data, ctx));
+		const buildOutput = writesBuildOutput(data, ctx);
+		const storageKey = storageKeyFor(this.namespace, key, buildOutput);
 		if (storageKey === undefined) return;
 
 		const table = databases.harperfast_nextjs.nextjs_isr_cache;
@@ -196,7 +187,10 @@ export default class HarperCacheHandler implements CacheHandler {
 		const now = Date.now();
 		// The raw `expire`, not the stored one: see `entryExpiresAt` on why an unbounded life is left to
 		// the table's own expiration rather than pinned for the year `toStoredLife` bounds it to.
-		const expiresAt = entryExpiresAt(now, cacheControl?.expire, now);
+		let expiresAt = entryExpiresAt(now, cacheControl?.expire, now);
+		// The next deploy orphans every rendered row, so none may outlive the table's expiration: Next's default
+		// `expireTime` is a year, which would keep a full set of each build's pages, on every node, for that long.
+		if (buildOutput && expiresAt !== undefined && expiresAt > now + DEFAULT_CACHE_TTL_MS) expiresAt = undefined;
 		await table.put(
 			storageKey,
 			{ data, tags, revalidate, expire },

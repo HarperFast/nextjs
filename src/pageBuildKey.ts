@@ -3,16 +3,9 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /**
- * Names the build whose rendered pages a handler may read from `nextjs_isr_cache` (#96): `<BUILD_ID>.<digest>`.
- *
- * A cached page names the build's static files: JS chunks, CSS, fonts. It only works where those exact files are
- * served. `BUILD_ID` alone does not promise that, because `generateBuildId` can give two different builds one ID, as
- * when nodes that each run `next build` derive it from a shared deployment ID or commit. So the key also carries a
- * digest of the relative path of every file under `<distDirectory>/static`. Next.js names those files by content hash,
- * so builds with the same files get the same key and share pages, and any difference in the files separates them.
- *
- * Only names are read, never contents, so this costs one directory walk. A build with no `static` directory (assets
- * removed from the server after upload to a CDN, say) is keyed by its `BUILD_ID` and an empty listing.
+ * `<BUILD_ID>.<digest of the file names under static/>`; why names and not `BUILD_ID` alone is in src/DESIGN.md.
+ * Next.js names static files by content hash, so names are read, never contents. A build with no `static` directory
+ * (assets moved to a CDN, say) is keyed by its `BUILD_ID` and an empty listing.
  */
 export async function pageBuildKey(distDirectory: string, buildId: string): Promise<string> {
 	const digest = createHash('sha256');

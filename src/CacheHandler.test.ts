@@ -172,14 +172,31 @@ describe('HarperCacheHandler per-entry cache lives', () => {
 		const before = Date.now();
 
 		await handler.set('/short', appPage([]) as never, { cacheControl: { revalidate: 60, expire: 3600 } } as never);
-		await handler.set('/weeks', appPage([]) as never, { cacheControl: { revalidate: 60, expire: 2_592_000 } } as never);
+		await handler.set('5f1c0d8e', fetchValue() as never, { fetchCache: true, tags: [], cacheControl: { revalidate: 60, expire: 2_592_000 } } as never);
 		await handler.set('/none', appPage([]) as never, { cacheControl: { revalidate: 60 } } as never);
 
 		const [short, weeks, none] = puts.map((put) => put.context?.expiresAt);
 		assert.ok(short! >= before + 3_600_000 && short! <= Date.now() + 3_600_000);
-		assert.ok(weeks! > Date.now() + 604_800_000, 'not cut to the 7-day table TTL');
+		assert.ok(weeks! > Date.now() + 604_800_000, 'Data Cache entries are not cut to the 7-day table TTL');
 		assert.ok(weeks! <= Date.now() + 31_536_000_000, 'no entry may outlive the year its tombstones are sized for');
 		assert.equal(none, undefined);
+	});
+
+	// The next deploy orphans a build's rendered rows, so a year-long `expire` (Next's default `expireTime` for an
+	// ISR page) would keep a full set of pages per deploy for a year.
+	it("never keeps a rendered entry past the table's 7-day expiration", async () => {
+		const { puts } = installDatabases();
+		const handler = new HarperCacheHandler();
+
+		await handler.set('/isr', appPage([]) as never, { cacheControl: { revalidate: 60, expire: 31_536_000 } } as never);
+		await handler.set('/weeks', appPage([]) as never, { cacheControl: { revalidate: 60, expire: 2_592_000 } } as never);
+		await handler.set('/route', { kind: 'APP_ROUTE', body: 'x' } as never, { cacheControl: { revalidate: 60, expire: 2_592_000 } } as never);
+
+		assert.deepEqual(
+			puts.map((put) => put.context?.expiresAt),
+			[undefined, undefined, undefined]
+		);
+		assert.equal(puts[0].value.expire, 31_536_000, 'the entry still stores its own expire for Next');
 	});
 
 	// An unbounded `expire` is left to the table's own expiration rather than pinned for the year the

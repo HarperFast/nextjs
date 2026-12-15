@@ -132,12 +132,10 @@ Next's `CachedRouteKind` (value kinds) is `APP_PAGE, APP_ROUTE, PAGES, FETCH, RE
 ## Open items
 
 - Next 16.4: kinds and the `fetchCache` / `kind` split are untested. 16.5's durable `'use cache'` keys are out of scope.
-- The ISR sweep is unit-tested only. It was not run in a container (5-minute delay, opt-in flag).
-- Rollback is unit-tested only. It was not exercised end to end.
-- The sweep keeps only the build in each app's `nextjs_build_info` row plus its own. On a cluster where each node builds its own `BUILD_ID`, a node's sweep can delete another node's live page rows. That costs renders, not correctness, and the `'use cache'` sweep already trades the same way.
-- Reused `BUILD_ID` remains unprotected (documented, not detected).
+- Rollback is unit-tested only. It was not exercised end to end, and [HarperFast/harper#3748](https://github.com/HarperFast/harper/issues/3748) blocks activating a kept release that loaded this plugin through `package:`.
+- No ISR sweep (revised 2026-12-15): old rows expire within 7 days, because `set` caps a rendered row's `expiresAt` at the table's expiration. Deleting them sooner belongs to [#94](https://github.com/HarperFast/nextjs/issues/94).
+- A reused `BUILD_ID` is covered by the static-name digest, except where `.next/static` is absent; the plugin warns then.
 - Builds on each node with no fixed `generateBuildId` produce different build IDs per node, so nodes stop sharing page entries. Each node renders its own. This is deliberate: two separate builds are not guaranteed to emit the same chunks.
-- The ISR sweep shares its flag with the `'use cache'` sweep, which is unsafe on 16.4+ ([HarperFast/nextjs#94](https://github.com/HarperFast/nextjs/issues/94)). A separate flag could follow.
 - verify: no second reader has checked this plan; it rests on the author's own reality check against the sources below.
 
 ## Sources

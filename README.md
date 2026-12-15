@@ -388,7 +388,8 @@ A rendered entry (an App Router page or route handler, or a Pages Router page or
 - **A build is its `BUILD_ID` and its static files.** The key is `.next/BUILD_ID` plus a digest of the names of the files under `.next/static`, which Next.js names by content hash. Two builds share pages only when both match. A custom `generateBuildId` that gives different builds one ID, or nodes that each run `next build` for one deployment, therefore can't serve each other a page that names chunks they don't have. Nodes deployed with one prebuilt `.next` share their pages.
 - **Rolling deploys and rollbacks.** Nodes on the old and the new build each read their own pages, so neither re-renders the other's on every request. A rollback finds its build's pages again if they have not expired.
 - **Tags are shared by every build.** `revalidateTag()` and `revalidatePath()` on any build reach every build's entries.
-- **The previous build's pages stay until they expire**: 7 days with the table, or their own `expire`, which for an ISR page with `revalidate` defaults to Next.js's one-year `expireTime`. Nothing reads them, so they cost only storage.
+- **The previous build's pages expire within 7 days.** A rendered entry is never kept past the table's 7-day expiration, even when its `expire` is longer (an ISR page with `revalidate` gets Next.js's one-year `expireTime` by default), because the next deploy leaves it unread. A page nobody requests for 7 days renders on its next request.
+- **A missing `.next/static`** (static files served only from a CDN, say) leaves `BUILD_ID` alone as the key, and the plugin logs a warning. Give each build its own `BUILD_ID` there.
 
 ### Tag invalidation
 

@@ -11,7 +11,7 @@ import * as harper from 'harper';
 import type { Scope, Config, FilesOption } from 'harper';
 
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 
 import { withBuildLock, type BuildInfoTable } from './buildLock.js';
@@ -175,16 +175,24 @@ function getBuildId(scope: Scope) {
 }
 
 /**
- * The key that scopes this app's rendered pages to the build that rendered them (#96); see pageBuildKey. Undefined
- * caches no rendered pages: under `next dev`, which sends the handler none and writes no BUILD_ID of its own (a
- * leftover one from an earlier production build must not be used), and when the build cannot be identified.
+ * Undefined caches no rendered pages. Under `next dev` a leftover BUILD_ID from an earlier production build must not
+ * be used.
  */
+let warnedNoStaticFiles = false;
+
 async function getPageBuildKey(scope: Scope, config: NextPluginConfig): Promise<string | undefined> {
 	if (config.dev) return undefined;
 	const buildId = getBuildId(scope);
 	if (buildId === null) return undefined;
+	const distDirectory = join(scope.directory, '.next');
+	if (!existsSync(join(distDirectory, 'static')) && !warnedNoStaticFiles) {
+		warnedNoStaticFiles = true;
+		scope.logger.warn?.(
+			`${distDirectory}/static does not exist, so rendered pages are keyed by BUILD_ID alone: builds that share a BUILD_ID but not their chunks will share pages`
+		);
+	}
 	try {
-		return await pageBuildKey(join(scope.directory, '.next'), buildId);
+		return await pageBuildKey(distDirectory, buildId);
 	} catch (error) {
 		scope.logger.warn?.('Could not identify the build\'s static files, so its rendered pages are not cached: ', error);
 		return undefined;
@@ -440,7 +448,8 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 	}
 
 	const cacheNamespaces = createRequire(import.meta.url)('./cacheNamespace.cjs') as typeof import('./cacheNamespace.cjs');
-	const cacheNamespace = cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, await getPageBuildKey(scope, config));
+	const pageKey = await getPageBuildKey(scope, config);
+	let cacheNamespace = cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, pageKey);
 	let nextConfig: { basePath?: string; cacheHandler?: string; distDir?: string } | undefined;
 	try {
 		await app.prepare();
@@ -457,6 +466,22 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 		cacheNamespaces.unregisterCacheNamespace(scope.directory, cacheNamespace);
 		await app.close().catch(() => {});
 		throw error;
+	}
+
+	// The key was read from `.next` before Next loaded its build, so a `.next` replaced in between, or a `distDir`
+	// other than `.next`, would have it name a build this server does not serve. Then cache no rendered pages.
+	if (pageKey !== undefined) {
+		const distDir = nextConfig?.distDir;
+		const servedKey =
+			distDir === undefined || resolve(scope.directory, distDir) === resolve(scope.directory, '.next')
+				? await getPageBuildKey(scope, config)
+				: undefined;
+		if (servedKey !== pageKey) {
+			scope.logger.warn?.(
+				`The build this server loaded is not the one its page cache key was read from (${pageKey}), so its rendered pages are not cached`
+			);
+			cacheNamespace = cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, undefined);
+		}
 	}
 
 	const requestHandler = app.getRequestHandler() as NextRequestHandler;
