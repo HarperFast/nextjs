@@ -63,7 +63,6 @@ test("a rebuilt app serves its own page shell, never the previous build's", asyn
 		// The shell must actually be in the shared cache, or the rebuild below would prove nothing.
 		await expect.poll(async () => (await isrRowIds(node)).length).toBeGreaterThan(0);
 
-		// A deploy: new source, no `.next` from the last build, same database.
 		await node.restart(() => {
 			rmSync(join(componentDir(node), '.next'), { recursive: true, force: true });
 			const mark = join(componentDir(node), 'app', 'build-scope', 'build-mark.js');
@@ -86,7 +85,7 @@ test("a rebuilt app serves its own page shell, never the previous build's", asyn
 			expect.soft(response.headers.get('content-type'), chunk).toMatch(/javascript/);
 		}
 
-		// The new build keeps its own row; the old build's row is left to expire (cleanup is #94's sweep work).
+		// Nothing deletes the old build's row: it lapses with its expiry.
 		await expect.poll(async () => hasPageRow(await isrRowIds(node), after)).toBe(true);
 		expect(hasPageRow(await isrRowIds(node), before)).toBe(true);
 	} finally {

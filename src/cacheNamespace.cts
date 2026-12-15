@@ -13,10 +13,10 @@ export interface CacheNamespace {
 	/** `<application>:`, prepended to every key. */
 	prefix: string;
 	/**
-	 * The build being served (`<BUILD_ID>.<digest of its static file names>`, see `pageBuildKey.ts`), which scopes
-	 * entries holding its rendered output; absent under `next dev`.
+	 * `<application>:<build key>:`, prepended to keys of rendered output (see `pageBuildKey.ts`); absent when no build
+	 * is registered, as under `next dev`. Built once here so a cache read costs one concatenation, as before.
 	 */
-	buildKey?: string;
+	buildPrefix?: string;
 }
 
 interface Registry {
@@ -33,7 +33,7 @@ export function registerCacheNamespace(appDirectory: string, applicationName: st
 	const owner = {};
 	registry.namespaces.set(resolve(appDirectory) + sep, {
 		prefix: `${applicationName}:`,
-		...(buildKey ? { buildKey } : {}),
+		...(buildKey ? { buildPrefix: `${applicationName}:${buildKey}:` } : {}),
 		owner,
 	});
 	registry.lookups.clear();
@@ -72,14 +72,14 @@ function getLogger(): { warn?(...args: unknown[]): void } {
 	return (globalThis as { logger?: { warn?(...args: unknown[]): void } }).logger ?? console;
 }
 
-function publicNamespace({ prefix, buildKey }: CacheNamespace): CacheNamespace {
-	return buildKey === undefined ? { prefix } : { prefix, buildKey };
+function publicNamespace({ prefix, buildPrefix }: CacheNamespace): CacheNamespace {
+	return buildPrefix === undefined ? { prefix } : { prefix, buildPrefix };
 }
 
 function onlyNamespace(): CacheNamespace | null {
 	const distinct = new Map<string, CacheNamespace>();
 	for (const namespace of registry.namespaces.values()) {
-		distinct.set(`${namespace.prefix}\u0000${namespace.buildKey ?? ''}`, publicNamespace(namespace));
+		distinct.set(`${namespace.prefix}\u0000${namespace.buildPrefix ?? ''}`, publicNamespace(namespace));
 	}
 	return distinct.size === 1 ? distinct.values().next().value! : null;
 }

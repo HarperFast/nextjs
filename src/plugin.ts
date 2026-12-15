@@ -174,27 +174,28 @@ function getBuildId(scope: Scope) {
 	}
 }
 
-/**
- * Undefined caches no rendered pages. Under `next dev` a leftover BUILD_ID from an earlier production build must not
- * be used.
- */
-let warnedNoStaticFiles = false;
+const warnedNoChunks = new Set<string>();
 
+/**
+ * Undefined caches no rendered pages; never throws. Under `next dev` a leftover BUILD_ID from an earlier production
+ * build must not be used.
+ */
 async function getPageBuildKey(scope: Scope, config: NextPluginConfig): Promise<string | undefined> {
 	if (config.dev) return undefined;
-	const buildId = getBuildId(scope);
-	if (buildId === null) return undefined;
-	const distDirectory = join(scope.directory, '.next');
-	if (!existsSync(join(distDirectory, 'static')) && !warnedNoStaticFiles) {
-		warnedNoStaticFiles = true;
-		scope.logger.warn?.(
-			`${distDirectory}/static does not exist, so rendered pages are keyed by BUILD_ID alone: builds that share a BUILD_ID but not their chunks will share pages`
-		);
-	}
 	try {
+		const buildId = getBuildId(scope);
+		if (buildId === null) return undefined;
+		const distDirectory = join(scope.directory, '.next');
+		// No chunks means static files are served from elsewhere (a CDN), so the digest adds nothing to BUILD_ID.
+		if (!existsSync(join(distDirectory, 'static', 'chunks')) && !warnedNoChunks.has(scope.directory)) {
+			warnedNoChunks.add(scope.directory);
+			scope.logger.warn?.(
+				`${distDirectory}/static has no chunks, so rendered pages are keyed by BUILD_ID alone: builds that share a BUILD_ID but not their chunks will share pages`
+			);
+		}
 		return await pageBuildKey(distDirectory, buildId);
 	} catch (error) {
-		scope.logger.warn?.('Could not identify the build\'s static files, so its rendered pages are not cached: ', error);
+		scope.logger.warn?.("Could not identify the build's static files, so its rendered pages are not cached: ", error);
 		return undefined;
 	}
 }
@@ -449,7 +450,7 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 
 	const cacheNamespaces = createRequire(import.meta.url)('./cacheNamespace.cjs') as typeof import('./cacheNamespace.cjs');
 	const pageKey = await getPageBuildKey(scope, config);
-	let cacheNamespace = cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, pageKey);
+	const cacheNamespace = cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, pageKey);
 	let nextConfig: { basePath?: string; cacheHandler?: string; distDir?: string } | undefined;
 	try {
 		await app.prepare();
@@ -468,19 +469,18 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 		throw error;
 	}
 
-	// The key was read from `.next` before Next loaded its build, so a `.next` replaced in between, or a `distDir`
-	// other than `.next`, would have it name a build this server does not serve. Then cache no rendered pages.
+	// The key was read before Next loaded its build: a `.next` replaced in between would key pages to the wrong build.
 	if (pageKey !== undefined) {
 		const distDir = nextConfig?.distDir;
-		const servedKey =
-			distDir === undefined || resolve(scope.directory, distDir) === resolve(scope.directory, '.next')
-				? await getPageBuildKey(scope, config)
-				: undefined;
-		if (servedKey !== pageKey) {
-			scope.logger.warn?.(
-				`The build this server loaded is not the one its page cache key was read from (${pageKey}), so its rendered pages are not cached`
-			);
-			cacheNamespace = cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, undefined);
+		let reason: string | undefined;
+		if (distDir !== undefined && resolve(scope.directory, distDir) !== resolve(scope.directory, '.next')) {
+			reason = `its distDir is ${distDir}, and rendered pages are keyed from .next only`;
+		} else if ((await getPageBuildKey(scope, config)) !== pageKey) {
+			reason = `.next changed while Next.js loaded it, so the build it serves is not the one its key (${pageKey}) was read from`;
+		}
+		if (reason) {
+			scope.logger.warn?.(`Rendered pages of ${scope.appName} are not cached: ${reason}`);
+			cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, undefined);
 		}
 	}
 

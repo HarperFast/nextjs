@@ -102,8 +102,8 @@ function writesBuildOutput(data: unknown, ctx: unknown): boolean {
 // builds.
 function storageKeyFor(namespace: CacheNamespace, key: string, buildOutput: boolean): string | undefined {
 	if (!buildOutput) return toStorageKey(namespace.prefix + key);
-	if (namespace.buildKey === undefined) return undefined;
-	return toStorageKey(`${namespace.prefix}${namespace.buildKey}:${key}`);
+	if (namespace.buildPrefix === undefined) return undefined;
+	return toStorageKey(namespace.buildPrefix + key);
 }
 
 function isExpired(record: { lastModified?: number; expire?: number }): boolean {
@@ -188,9 +188,14 @@ export default class HarperCacheHandler implements CacheHandler {
 		// The raw `expire`, not the stored one: see `entryExpiresAt` on why an unbounded life is left to
 		// the table's own expiration rather than pinned for the year `toStoredLife` bounds it to.
 		let expiresAt = entryExpiresAt(now, cacheControl?.expire, now);
-		// The next deploy orphans every rendered row, so none may outlive the table's expiration: Next's default
-		// `expireTime` is a year, which would keep a full set of each build's pages, on every node, for that long.
-		if (buildOutput && expiresAt !== undefined && expiresAt > now + DEFAULT_CACHE_TTL_MS) expiresAt = undefined;
+		// The next deploy orphans every rendered row, and Next's default `expireTime` is a year: kept that long, each
+		// deploy would leave a full set of pages on every node. Reads don't extend a row; only a revalidation rewrites
+		// it. So a rendered row is kept for its `revalidate` plus the table's expiration, long enough to be served stale
+		// while it revalidates, and no longer.
+		if (buildOutput && expiresAt !== undefined) {
+			const keptUntil = now + (revalidate ?? 0) * 1000 + DEFAULT_CACHE_TTL_MS;
+			if (expiresAt > keptUntil) expiresAt = keptUntil;
+		}
 		await table.put(
 			storageKey,
 			{ data, tags, revalidate, expire },

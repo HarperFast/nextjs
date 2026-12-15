@@ -10,7 +10,7 @@ Status: implemented on branch `fix/isr-cache-build-scope`. Next.js claims are ch
 - **Identity (revised 2026-12-15, see below):** `<BUILD_ID>.<digest of the file names under .next/static>`, computed by the plugin and registered with the app's cache namespace. A `BUILD_ID` shared by builds with different chunks no longer defeats the fix.
 - **Scoped entries:** `APP_PAGE`, `APP_ROUTE`, `PAGES`, and `REDIRECT` (which is read as `PAGES`). **Shared:** `FETCH` (`fetch()`, `unstable_cache`) and `IMAGE`.
 - Tags stay unscoped, so `revalidateTag`, `revalidatePath`, tombstones and tag sweeps reach every build's rows. Nothing in `cacheInvalidation.cts` changes.
-- **Cleanup (revised 2026-12-15):** old rows lapse through the table's 7-day `expiration`, or their own `expire` (up to a year). This change does not extend the sweep.
+- **Cleanup (revised 2026-12-15):** a rendered row is kept for its `revalidate` plus the table's 7 days (or its own `expire`, if shorter), so old builds' rows lapse within a week of their stale window. This change does not extend the sweep.
 - **Migration:** existing `<app>:<key>` page rows are never read again. Each page renders once after the upgrade. No manual step is needed.
 
 ## Revision, 2026-12-15
@@ -133,8 +133,9 @@ Next's `CachedRouteKind` (value kinds) is `APP_PAGE, APP_ROUTE, PAGES, FETCH, RE
 
 - Next 16.4: kinds and the `fetchCache` / `kind` split are untested. 16.5's durable `'use cache'` keys are out of scope.
 - Rollback is unit-tested only. It was not exercised end to end, and [HarperFast/harper#3748](https://github.com/HarperFast/harper/issues/3748) blocks activating a kept release that loaded this plugin through `package:`.
-- No ISR sweep (revised 2026-12-15): old rows expire within 7 days, because `set` caps a rendered row's `expiresAt` at the table's expiration. Deleting them sooner belongs to [#94](https://github.com/HarperFast/nextjs/issues/94).
-- A reused `BUILD_ID` is covered by the static-name digest, except where `.next/static` is absent; the plugin warns then.
+- No ISR sweep (revised 2026-12-15): `set` caps a rendered row's `expiresAt` at its `revalidate` plus the table's 7 days. Deleting old rows sooner belongs to [#94](https://github.com/HarperFast/nextjs/issues/94). Rows written by 2.5.2 keep their year-long expiry; the README gives the manual delete.
+- A reused `BUILD_ID` is covered by the static-name digest, except where `.next/static` has no chunks; the plugin warns then.
+- A `distDir` other than `.next` turns off rendered-page caching (warned). Keying from `nextConfig.distDir` would need the key computed after `app.prepare()`; deferred.
 - Builds on each node with no fixed `generateBuildId` produce different build IDs per node, so nodes stop sharing page entries. Each node renders its own. This is deliberate: two separate builds are not guaranteed to emit the same chunks.
 - verify: no second reader has checked this plan; it rests on the author's own reality check against the sources below.
 

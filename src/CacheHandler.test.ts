@@ -182,20 +182,24 @@ describe('HarperCacheHandler per-entry cache lives', () => {
 		assert.equal(none, undefined);
 	});
 
-	// The next deploy orphans a build's rendered rows, so a year-long `expire` (Next's default `expireTime` for an
-	// ISR page) would keep a full set of pages per deploy for a year.
-	it("never keeps a rendered entry past the table's 7-day expiration", async () => {
+	it('keeps a rendered entry for its revalidate plus the table TTL, not for its year-long expire', async () => {
 		const { puts } = installDatabases();
 		const handler = new HarperCacheHandler();
+		const DAY = 86_400_000;
+		const before = Date.now();
 
 		await handler.set('/isr', appPage([]) as never, { cacheControl: { revalidate: 60, expire: 31_536_000 } } as never);
-		await handler.set('/weeks', appPage([]) as never, { cacheControl: { revalidate: 60, expire: 2_592_000 } } as never);
 		await handler.set('/route', { kind: 'APP_ROUTE', body: 'x' } as never, { cacheControl: { revalidate: 60, expire: 2_592_000 } } as never);
+		// A long revalidate must outlive its stale window, or a busy page blocks on a render instead of serving stale.
+		await handler.set('/monthly', appPage([]) as never, { cacheControl: { revalidate: 2_592_000, expire: 31_536_000 } } as never);
+		await handler.set('/hourly', appPage([]) as never, { cacheControl: { revalidate: 60, expire: 3600 } } as never);
+		const after = Date.now();
 
-		assert.deepEqual(
-			puts.map((put) => put.context?.expiresAt),
-			[undefined, undefined, undefined]
-		);
+		const [isr, route, monthly, hourly] = puts.map((put) => put.context!.expiresAt!);
+		for (const [name, at, keep] of [['isr', isr, 7 * DAY + 60_000], ['route', route, 7 * DAY + 60_000], ['monthly', monthly, 37 * DAY]] as const) {
+			assert.ok(at >= before + keep && at <= after + keep, `${name}: revalidate + 7 days`);
+		}
+		assert.ok(hourly >= before + 3_600_000 && hourly <= after + 3_600_000, 'a shorter expire is kept as it is');
 		assert.equal(puts[0].value.expire, 31_536_000, 'the entry still stores its own expire for Next');
 	});
 
@@ -538,8 +542,6 @@ describe('HarperCacheHandler keeps each build\'s rendered output apart', () => {
 		);
 	});
 
-	// The key comes from pageBuildKey, not BUILD_ID alone: `generateBuildId` (or a deployment ID shared by nodes that
-	// each build) can give two builds one BUILD_ID while their chunks differ.
 	it("never serves a page between builds that share a BUILD_ID but not their chunks, and shares it when they match", async () => {
 		const root = await mkdtemp(join(tmpdir(), 'nextjs-cache-handler-'));
 		try {
