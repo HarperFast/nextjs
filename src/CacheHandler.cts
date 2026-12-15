@@ -20,6 +20,7 @@ import {
 	DEFAULT_CACHE_TTL_MS,
 	entryExpiresAt,
 	initializeInvalidationSubscription,
+	MAX_ENTRY_LIFETIME_MS,
 	nextServesStaleTags,
 	recordInvalidation,
 	tagState,
@@ -188,13 +189,14 @@ export default class HarperCacheHandler implements CacheHandler {
 		// The raw `expire`, not the stored one: see `entryExpiresAt` on why an unbounded life is left to
 		// the table's own expiration rather than pinned for the year `toStoredLife` bounds it to.
 		let expiresAt = entryExpiresAt(now, cacheControl?.expire, now);
-		// The next deploy orphans every rendered row, and Next's default `expireTime` is a year: kept that long, each
-		// deploy would leave a full set of pages on every node. Reads don't extend a row; only a revalidation rewrites
-		// it. So a rendered row is kept for its `revalidate` plus the table's expiration, long enough to be served stale
-		// while it revalidates, and no longer.
-		if (buildOutput && expiresAt !== undefined) {
-			const keptUntil = now + (revalidate ?? 0) * 1000 + DEFAULT_CACHE_TTL_MS;
-			if (expiresAt > keptUntil) expiresAt = keptUntil;
+		// Reads don't extend a row; only a revalidation rewrites it. So a rendered row lives for its `revalidate` plus the
+		// table's expiration: long enough to be served stale while it revalidates, even past the table's 7 days, and
+		// no longer, since the next deploy orphans it. Next 16 sends no `expire` for a plain `revalidate` page (its
+		// `expireTime` only reaches the response header), so this applies whether or not one is set.
+		if (buildOutput) {
+			const keptUntil = Math.min(now + (revalidate ?? 0) * 1000 + DEFAULT_CACHE_TTL_MS, now + MAX_ENTRY_LIFETIME_MS);
+			if (expiresAt !== undefined) expiresAt = Math.min(expiresAt, keptUntil);
+			else if (revalidate) expiresAt = keptUntil;
 		}
 		await table.put(
 			storageKey,

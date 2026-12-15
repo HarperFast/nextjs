@@ -12,7 +12,7 @@ import type { Scope, Config, FilesOption } from 'harper';
 
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 import { withBuildLock, type BuildInfoTable } from './buildLock.js';
 import { reloadOnMissingAction } from './actionReload.js';
@@ -176,6 +176,14 @@ function getBuildId(scope: Scope) {
 
 const warnedNoChunks = new Set<string>();
 
+function hasEntries(directory: string): boolean {
+	try {
+		return readdirSync(directory).length > 0;
+	} catch {
+		return false;
+	}
+}
+
 /**
  * Undefined caches no rendered pages; never throws. Under `next dev` a leftover BUILD_ID from an earlier production
  * build must not be used.
@@ -187,7 +195,7 @@ async function getPageBuildKey(scope: Scope, config: NextPluginConfig): Promise<
 		if (buildId === null) return undefined;
 		const distDirectory = join(scope.directory, '.next');
 		// No chunks means static files are served from elsewhere (a CDN), so the digest adds nothing to BUILD_ID.
-		if (!existsSync(join(distDirectory, 'static', 'chunks')) && !warnedNoChunks.has(scope.directory)) {
+		if (!hasEntries(join(distDirectory, 'static', 'chunks')) && !warnedNoChunks.has(scope.directory)) {
 			warnedNoChunks.add(scope.directory);
 			scope.logger.warn?.(
 				`${distDirectory}/static has no chunks, so rendered pages are keyed by BUILD_ID alone: builds that share a BUILD_ID but not their chunks will share pages`

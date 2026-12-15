@@ -14,7 +14,7 @@ export interface CacheNamespace {
 	prefix: string;
 	/**
 	 * `<application>:<build key>:`, prepended to keys of rendered output (see `pageBuildKey.ts`); absent when no build
-	 * is registered, as under `next dev`. Built once here so a cache read costs one concatenation, as before.
+	 * is registered, as under `next dev`. Built once here so a cache read costs one concatenation.
 	 */
 	buildPrefix?: string;
 }

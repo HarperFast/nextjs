@@ -173,7 +173,7 @@ describe('HarperCacheHandler per-entry cache lives', () => {
 
 		await handler.set('/short', appPage([]) as never, { cacheControl: { revalidate: 60, expire: 3600 } } as never);
 		await handler.set('5f1c0d8e', fetchValue() as never, { fetchCache: true, tags: [], cacheControl: { revalidate: 60, expire: 2_592_000 } } as never);
-		await handler.set('/none', appPage([]) as never, { cacheControl: { revalidate: 60 } } as never);
+		await handler.set('9a3e77b0', fetchValue() as never, { fetchCache: true, tags: [], cacheControl: { revalidate: 60 } } as never);
 
 		const [short, weeks, none] = puts.map((put) => put.context?.expiresAt);
 		assert.ok(short! >= before + 3_600_000 && short! <= Date.now() + 3_600_000);
@@ -182,7 +182,7 @@ describe('HarperCacheHandler per-entry cache lives', () => {
 		assert.equal(none, undefined);
 	});
 
-	it('keeps a rendered entry for its revalidate plus the table TTL, not for its year-long expire', async () => {
+	it('keeps a rendered entry for its revalidate plus the table TTL, with or without an expire', async () => {
 		const { puts } = installDatabases();
 		const handler = new HarperCacheHandler();
 		const DAY = 86_400_000;
@@ -193,13 +193,22 @@ describe('HarperCacheHandler per-entry cache lives', () => {
 		// A long revalidate must outlive its stale window, or a busy page blocks on a render instead of serving stale.
 		await handler.set('/monthly', appPage([]) as never, { cacheControl: { revalidate: 2_592_000, expire: 31_536_000 } } as never);
 		await handler.set('/hourly', appPage([]) as never, { cacheControl: { revalidate: 60, expire: 3600 } } as never);
+		// What Next 16 sends for a plain `export const revalidate` page: no `expire`.
+		await handler.set('/plain', appPage([]) as never, { cacheControl: { revalidate: 2_592_000 } } as never);
+		await handler.set('/static', appPage([]) as never, { cacheControl: { revalidate: false } } as never);
 		const after = Date.now();
 
-		const [isr, route, monthly, hourly] = puts.map((put) => put.context!.expiresAt!);
-		for (const [name, at, keep] of [['isr', isr, 7 * DAY + 60_000], ['route', route, 7 * DAY + 60_000], ['monthly', monthly, 37 * DAY]] as const) {
+		const [isr, route, monthly, hourly, plain, staticPage] = puts.map((put) => put.context?.expiresAt);
+		assert.equal(staticPage, undefined, 'a page that never revalidates is left to the table');
+		for (const [name, at, keep] of [
+			['isr', isr!, 7 * DAY + 60_000],
+			['route', route!, 7 * DAY + 60_000],
+			['monthly', monthly!, 37 * DAY],
+			['plain', plain!, 37 * DAY],
+		] as const) {
 			assert.ok(at >= before + keep && at <= after + keep, `${name}: revalidate + 7 days`);
 		}
-		assert.ok(hourly >= before + 3_600_000 && hourly <= after + 3_600_000, 'a shorter expire is kept as it is');
+		assert.ok(hourly! >= before + 3_600_000 && hourly! <= after + 3_600_000, 'a shorter expire is kept as it is');
 		assert.equal(puts[0].value.expire, 31_536_000, 'the entry still stores its own expire for Next');
 	});
 
@@ -209,7 +218,7 @@ describe('HarperCacheHandler per-entry cache lives', () => {
 		const { puts } = installDatabases();
 		const handler = new HarperCacheHandler();
 
-		await handler.set('/long', appPage([]) as never, { cacheControl: { revalidate: 60, expire: 0xfffffffe } } as never);
+		await handler.set('4c1d2e9f', fetchValue() as never, { fetchCache: true, tags: [], cacheControl: { revalidate: 60, expire: 0xfffffffe } } as never);
 
 		assert.equal(puts[0].context?.expiresAt, undefined);
 		assert.equal(puts[0].value.expire, 31_536_000, 'bounded to fit the Int column');
