@@ -14,11 +14,13 @@ import type {
 
 import type { databases as DatabasesType } from 'harper';
 
-import { cacheKeyPrefixFor } from './cacheNamespace.cjs';
+import { cacheNamespaceFor, type CacheNamespace } from './cacheNamespace.cjs';
 import { toStorageKey } from './storageKey.cjs';
 import {
+	DEFAULT_CACHE_TTL_MS,
 	entryExpiresAt,
 	initializeInvalidationSubscription,
+	MAX_ENTRY_LIFETIME_MS,
 	nextServesStaleTags,
 	recordInvalidation,
 	tagState,
@@ -78,6 +80,33 @@ function canServeStale(data: unknown): boolean {
 	return value.kind === 'FETCH' || typeof value.headers?.[NEXT_CACHE_TAGS_HEADER] === 'string';
 }
 
+// Entries Next stores apart from rendered output: `fetch()` / `unstable_cache` data, and (Next 16, with
+// `images.customCacheHandler`) optimized images. They are shared by every build of an app, which is what
+// a replicated Data Cache is for, and stock Next keeps them across rebuilds too.
+const SHARED_KINDS = new Set(['FETCH', 'IMAGE']);
+
+// Next 14 marks Data Cache reads with `kindHint: 'fetch'` rather than `kind`. An unrecognized shape counts as build
+// output: a wrong guess then costs a render rather than serving another build's page.
+function readsBuildOutput(ctx: unknown): boolean {
+	const { kind, kindHint } = (ctx ?? {}) as { kind?: unknown; kindHint?: unknown };
+	return !(SHARED_KINDS.has(kind as string) || kindHint === 'fetch');
+}
+
+// `set` carries no kind: Next marks Data Cache writes `fetchCache: true`, the flag it splits its own route and fetch
+// storage on, and an image only by its value.
+function writesBuildOutput(data: unknown, ctx: unknown): boolean {
+	if ((ctx as { fetchCache?: unknown } | undefined)?.fetchCache === true) return false;
+	return !SHARED_KINDS.has((data as { kind?: string } | null)?.kind as string);
+}
+
+// Undefined for build output with no build to scope it to: such an entry is not cached rather than shared between
+// builds.
+function storageKeyFor(namespace: CacheNamespace, key: string, buildOutput: boolean): string | undefined {
+	if (!buildOutput) return toStorageKey(namespace.prefix + key);
+	if (namespace.buildPrefix === undefined) return undefined;
+	return toStorageKey(namespace.buildPrefix + key);
+}
+
 function isExpired(record: { lastModified?: number; expire?: number }): boolean {
 	if (typeof record.expire !== 'number' || record.expire <= 0) return false;
 	const lastModified = record.lastModified ?? 0;
@@ -86,12 +115,13 @@ function isExpired(record: { lastModified?: number; expire?: number }): boolean 
 
 export default class HarperCacheHandler implements CacheHandler {
 	private revalidatedTags: string[];
-	// Tags are not prefixed: they name data, and applications sharing the data share its invalidations.
-	private keyPrefix: string | undefined;
+	// Tags are not prefixed or scoped to a build: they name data, and applications and builds sharing the data share
+	// its invalidations.
+	private namespace: CacheNamespace | undefined;
 
 	constructor(ctx?: CacheHandlerContext) {
 		this.revalidatedTags = ctx?.revalidatedTags ?? [];
-		this.keyPrefix = cacheKeyPrefixFor(ctx?.serverDistDir);
+		this.namespace = cacheNamespaceFor(ctx?.serverDistDir);
 		void initializeInvalidationSubscription();
 	}
 
@@ -100,12 +130,14 @@ export default class HarperCacheHandler implements CacheHandler {
 		ctx: GetIncrementalFetchCacheContext | GetIncrementalResponseCacheContext
 	): Promise<CacheHandlerValue | null> {
 		const databases = getDatabases();
-		if (!databases || this.keyPrefix === undefined) return null;
+		if (!databases || this.namespace === undefined) return null;
+		const storageKey = storageKeyFor(this.namespace, key, readsBuildOutput(ctx));
+		if (storageKey === undefined) return null;
 		// A worker that has not read the tombstones back cannot tell an invalidated entry from a fresh one.
 		if (!(await initializeInvalidationSubscription())) return null;
 
 		const table = databases.harperfast_nextjs.nextjs_isr_cache;
-		const record = await table.get(toStorageKey(this.keyPrefix + key));
+		const record = await table.get(storageKey);
 		if (!record || record.data === undefined) return null;
 
 		// Past its own `expire` the entry is no longer usable at all, regardless of tags.
@@ -139,7 +171,10 @@ export default class HarperCacheHandler implements CacheHandler {
 		ctx: SetIncrementalFetchCacheContext | SetIncrementalResponseCacheContext
 	): Promise<void> {
 		const databases = getDatabases();
-		if (!databases || this.keyPrefix === undefined) return;
+		if (!databases || this.namespace === undefined) return;
+		const buildOutput = writesBuildOutput(data, ctx);
+		const storageKey = storageKeyFor(this.namespace, key, buildOutput);
+		if (storageKey === undefined) return;
 
 		const table = databases.harperfast_nextjs.nextjs_isr_cache;
 		const tags = extractTags(data, ctx);
@@ -153,9 +188,15 @@ export default class HarperCacheHandler implements CacheHandler {
 		const now = Date.now();
 		// The raw `expire`, not the stored one: see `entryExpiresAt` on why an unbounded life is left to
 		// the table's own expiration rather than pinned for the year `toStoredLife` bounds it to.
-		const expiresAt = entryExpiresAt(now, cacheControl?.expire, now);
+		let expiresAt = entryExpiresAt(now, cacheControl?.expire, now);
+		// A rendered row is kept through its stale window and no longer: see the build key paragraph in src/DESIGN.md.
+		if (buildOutput) {
+			const keptUntil = Math.min(now + (revalidate ?? 0) * 1000 + DEFAULT_CACHE_TTL_MS, now + MAX_ENTRY_LIFETIME_MS);
+			if (expiresAt !== undefined) expiresAt = Math.min(expiresAt, keptUntil);
+			else if (revalidate) expiresAt = keptUntil;
+		}
 		await table.put(
-			toStorageKey(this.keyPrefix + key),
+			storageKey,
 			{ data, tags, revalidate, expire },
 			expiresAt === undefined ? undefined : ({ expiresAt } as never)
 		);

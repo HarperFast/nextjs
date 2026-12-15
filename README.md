@@ -381,6 +381,17 @@ export default withHarper({
 });
 ```
 
+### Deploys
+
+A rendered entry (an App Router page or route handler, or a Pages Router page or redirect) belongs to the build that rendered it. A page's HTML names that build's JS chunks, CSS and fonts, and the next build deletes them. So the handler keys these entries by the build as well as the application, and a new build renders its pages afresh instead of serving the previous build's ([#96](https://github.com/HarperFast/nextjs/issues/96)). `fetch()`, `unstable_cache` and optimized-image entries are data, so every build of the app shares them.
+
+- **A build is its `BUILD_ID` and its static files.** The key is `.next/BUILD_ID` plus a digest of the names of the files under `.next/static`, which Next.js names by content hash. Two builds share pages only when both match. A custom `generateBuildId` that gives different builds one ID, or nodes that each run `next build` for one deployment, therefore can't serve each other a page that names chunks they don't have. Nodes deployed with one prebuilt `.next` share their pages.
+- **Rolling deploys and rollbacks.** Nodes on the old and the new build each read their own pages, so neither re-renders the other's on every request. A rollback finds its build's pages again if they have not expired.
+- **Tags are shared by every build.** `revalidateTag()` and `revalidatePath()` on any build reach every build's entries.
+- **The previous build's pages expire a week after their `revalidate`.** On Next.js 15 and 16, a rendered entry is kept for its `revalidate` plus the table's 7 days (at most a year), or until its own `expire` (from `cacheLife`) if that is sooner; Next.js 14 sends no `revalidate` to the handler, so its entries keep the table's 7 days: the next deploy leaves it unread. That covers the window in which a busy page is served stale while it revalidates, even for a `revalidate` longer than 7 days. A page that never revalidates lapses with the table's 7 days, and any page nobody requests in its window renders on its next request. Rows written before this release keep the expiry they were written with (see [Upgrading](#upgrading)).
+- **No chunks under `.next/static`** (static files served only from a CDN, say) leaves `BUILD_ID` alone as the key, and the plugin logs a warning. Give each build its own `BUILD_ID` there.
+- **A `distDir` other than `.next`** turns off caching of rendered pages, with a warning; `fetch()` and `unstable_cache` entries are still cached.
+
 ### Tag invalidation
 
 [`revalidateTag()`](https://nextjs.org/docs/app/api-reference/functions/revalidateTag) is supported and propagates across the cluster automatically. A typical flow:
@@ -495,7 +506,7 @@ Enabling the cache handler adds these tables to the `harperfast_nextjs` database
 
 | Table | Purpose |
 | --- | --- |
-| `nextjs_isr_cache` | One row per cached ISR/Data Cache entry. `id` is the application's name, a `:`, and Next.js's cache key, truncated with a hash when long; a handler that cannot tell its application caches nothing. Stores `data` (the Next.js `IncrementalCacheValue`), `tags` (indexed), the entry's `revalidate`/`expire`, and `lastModified`. |
+| `nextjs_isr_cache` | One row per cached ISR/Data Cache entry. `id` is the application's name, a `:`, for a rendered entry the build (`<BUILD_ID>.<digest of the static file names>`, see [Deploys](#deploys)) and another `:`, and then Next.js's cache key, truncated with a hash when long; a handler that cannot tell its application caches nothing, and one that cannot tell its build caches no rendered entries. Stores `data` (the Next.js `IncrementalCacheValue`), `tags` (indexed), the entry's `revalidate`/`expire`, and `lastModified`. |
 | `nextjs_use_cache` | One row per `'use cache'` entry. Stores `value` (the rendered bytes as a `Blob`), `tags` (indexed), `timestamp`, and the entry's `stale`/`revalidate`/`expire`. |
 | `nextjs_cache_invalidation` | One row per invalidated tag. `id` is the tag itself; `timestamp` is when `revalidateTag` was called; `stale`/`expired` are the tag's invalidation in Next.js's terms; `lapsesAt` is when the row expires, which is later than any entry it invalidates. |
 
@@ -506,7 +517,7 @@ Enabling the cache handler adds these tables to the `harperfast_nextjs` database
 
 No manual migration is needed; existing tables, entries and tombstones keep working.
 
-- **Existing entries are kept** and served without regenerating, except ISR and Data Cache entries when upgrading to 2.5.2: those move under the application's name, so each is regenerated once, and the old rows expire with the table.
+- **Existing entries are kept** and served without regenerating, except ISR and Data Cache entries when upgrading to 2.5.2: those move under the application's name, so each is regenerated once, and the old rows expire with the table. The release after 2.5.2 moves rendered ISR entries under the build too (see [Deploys](#deploys)), so each page renders once more. The rows 2.5.2 wrote are no longer read but keep the expiry they were written with: 7 days, or up to a year for an entry with a long `cacheLife` `expire`; delete them with `DELETE FROM harperfast_nextjs.nextjs_isr_cache` after the upgrade if the space matters (it also clears `fetch()` entries, which then refetch once). `fetch()` and `unstable_cache` entries keep their keys.
 - **`tags` becomes indexed on both cache tables.** Harper builds the index for existing rows in the background on first start; nothing is unavailable meanwhile. On Harper 5.2.0 some worker threads were seen to keep reporting that index as unfinished until the next restart; the sweep falls back to a scan in that case, and reads are unaffected.
 - **Entries written by earlier versions** keep the Harper expiry they were written with: at most the table's 7 days.
 - **Tombstones written by earlier versions** (a bare `timestamp`) are read as an immediate expiry at that time. Pre-release builds of `'use cache'` support stored `revalidateTag(tag, profile)` as a timestamp up to a year ahead; those rows no longer block later invalidations of the same tag, and they expire on the table's own 7-day schedule.
