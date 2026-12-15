@@ -122,12 +122,26 @@ Next's `CachedRouteKind` (value kinds) is `APP_PAGE, APP_ROUTE, PAGES, FETCH, RE
 
 ## 8. Results
 
+First implementation (`ed8fd42`, BUILD_ID-only key):
+
 | Check | Result |
 | --- | --- |
 | Unit (`npm test`) | 270/270 pass. With scoping removed from the compiled handler, the new build-scoping tests fail (observed) |
 | Integration `next-16-build-scope.pw.ts` (Next 16.5.1, Turbopack) | Pass. Against published 2.5.2 it fails: the rebuilt app serves `BUILD_MARK_A` (observed) |
 | Existing `next-16-caching`, `next-16-ppr`, `next-16-use-cache` | 16/16 pass |
 | E2E repro (Next 16.3.3, webpack, Harper Pro 5.4.4, `prebuilt: true`, `deploy_component` with restart) | After B: `/` serves only `BUILD_MARK_B` and B's page chunk, all 6 chunks return JS, and A's page chunk is a 404. No manual delete. The `unstable_cache` (FETCH) row keeps its key and value across builds. `'use cache'` gets a new per-build row from Next, as before (observed) |
+
+Revised key (`f9b7f1a` onward):
+
+| Check | Result |
+| --- | --- |
+| Unit (`npm test`, at `c1694ca`) | 275/275 pass; `tsc --noEmit` clean. Mutations, each failing only its own test: a BUILD_ID-only key in `pageBuildKey`; no expiry cap on rendered rows; no `expiresAt` for a rendered row without `expire` (observed) |
+| Key cost on a real build (Next 16.3.3, webpack, 104 static files) | About 2 ms; the same build gives the same key on each run (observed) |
+| Two-node cluster, at `f9b7f1a` (Harper Pro 5.4.4, Next 16.3.3 webpack, `prebuilt: true`, `deploy_component` with `restart=rolling`, `replicated=true`) | Build A deployed with no cache clear: both nodes return 200 with no failing scripts. One new row `<app>:<BUILD_ID>.<digest>:/[[...page]]`, read by both nodes (`lastModified` unchanged on the second pass), so nodes share it. Rows from 2.5.2 are ignored (observed) |
+| Same cluster, build B with renamed chunks (one `NEXT_PUBLIC_*` value changed: the webpack runtime chunk and 12 other static files differ), no cache clear | After both nodes restarted: two check passes on the load balancer and each node return 200 with only B's root scripts, all loading as JS. A's and B's rows both present under their own keys (observed) |
+| Same cluster, a probe every few seconds through B's rolling restart | 26 samples, none mixing builds. Two transient failures, an A page fetched just before a node restarted whose script was fetched just after: deployment skew (#82), not #96 (observed) |
+| Cross-model review (codex `gpt-6-luna`, Gemini `gemini-4-hydrogen-high`, Claude domain pass), 4 rounds ending in a full round at `7c1ae0e` | Converged, nits only. `c1694ca` addresses those nits and was not re-reviewed |
+| Integration tests on the revised key | Not run: the machine's loopback aliases were missing |
 
 ## Open items
 
