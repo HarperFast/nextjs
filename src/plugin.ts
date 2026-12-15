@@ -185,7 +185,7 @@ function hasEntries(directory: string): boolean {
 }
 
 /**
- * Undefined caches no rendered pages; never throws. Under `next dev` a leftover BUILD_ID from an earlier production
+ * Undefined caches no rendered pages, as does any error reading the build. Under `next dev` a leftover BUILD_ID from an earlier production
  * build must not be used.
  */
 async function getPageBuildKey(scope: Scope, config: NextPluginConfig): Promise<string | undefined> {
@@ -471,25 +471,23 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 			else if (cacheBinding) throw new Error(`Cannot verify versioned cache configuration for Next.js ${next.version}: unsupported server shape`);
 			if (cacheBinding) await cacheBindings.assertVersionedCacheBuild(cacheBinding);
 		}
+
+		// The key was read before Next loaded its build: a `.next` replaced in between would key pages to the wrong build.
+		const distDir = nextConfig?.distDir;
+		let uncachedReason: string | undefined;
+		if (!config.dev && distDir !== undefined && resolve(scope.directory, distDir) !== resolve(scope.directory, '.next')) {
+			uncachedReason = `its distDir is ${distDir}, and rendered pages are keyed from .next only`;
+		} else if (pageKey !== undefined && (await getPageBuildKey(scope, config)) !== pageKey) {
+			uncachedReason = `.next changed while Next.js loaded it, so the build it serves is not the one its key (${pageKey}) was read from`;
+		}
+		if (uncachedReason) {
+			scope.logger.warn?.(`Rendered pages of ${scope.appName} are not cached: ${uncachedReason}`);
+			if (pageKey !== undefined) cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, undefined);
+		}
 	} catch (error) {
 		cacheNamespaces.unregisterCacheNamespace(scope.directory, cacheNamespace);
 		await app.close().catch(() => {});
 		throw error;
-	}
-
-	// The key was read before Next loaded its build: a `.next` replaced in between would key pages to the wrong build.
-	if (pageKey !== undefined) {
-		const distDir = nextConfig?.distDir;
-		let reason: string | undefined;
-		if (distDir !== undefined && resolve(scope.directory, distDir) !== resolve(scope.directory, '.next')) {
-			reason = `its distDir is ${distDir}, and rendered pages are keyed from .next only`;
-		} else if ((await getPageBuildKey(scope, config)) !== pageKey) {
-			reason = `.next changed while Next.js loaded it, so the build it serves is not the one its key (${pageKey}) was read from`;
-		}
-		if (reason) {
-			scope.logger.warn?.(`Rendered pages of ${scope.appName} are not cached: ${reason}`);
-			cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, undefined);
-		}
 	}
 
 	const requestHandler = app.getRequestHandler() as NextRequestHandler;

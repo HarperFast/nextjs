@@ -521,7 +521,6 @@ describe('HarperCacheHandler keeps each application\'s entries apart', () => {
 	});
 });
 
-// HarperFast/nextjs#96: a page entry holds HTML that names the build's JS chunks, which the next build deletes.
 describe('HarperCacheHandler keeps each build\'s rendered output apart', () => {
 	const page = (html: string, tags: string[] = []) => ({ ...appPage(tags), html });
 	const htmlOf = (entry: unknown) => (entry as { value?: { html?: string } } | null)?.value?.html;
