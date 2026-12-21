@@ -13,8 +13,8 @@ const PAGE = '/build-scope';
 // A Next 14 server in the process that ran `next build` reads an empty prerender manifest (`NEXT_PHASE` is left at the
 // build phase), renders every page dynamically and caches none. Its builds are therefore served by a second start.
 const FIXTURES = [
-	{ name: 'next-14', partialPrerender: false, cachesOnlyAfterRestart: true },
-	{ name: 'next-15', partialPrerender: false, cachesOnlyAfterRestart: false },
+	{ name: 'next-14-caching', partialPrerender: false, cachesOnlyAfterRestart: true },
+	{ name: 'next-15-caching', partialPrerender: false, cachesOnlyAfterRestart: false },
 	{ name: 'next-16-ppr', partialPrerender: true, cachesOnlyAfterRestart: false },
 ];
 
@@ -129,7 +129,6 @@ for (const { name: fixture, partialPrerender, cachesOnlyAfterRestart } of FIXTUR
 
 			await expectPageOfBuild(node, 'BUILD_MARK_A', 'BUILD_MARK_B');
 
-			// Build A read the row it wrote before the rebuild, and neither build's row was rewritten.
 			const rows = await pageRows(node);
 			expect(pageRowOf(rows, fixture, buildA)).toEqual(rowA);
 			expect(pageRowOf(rows, fixture, buildB)).toEqual(rowB);

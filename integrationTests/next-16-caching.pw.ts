@@ -13,8 +13,9 @@ function authHeader(harper: HarperContext): string {
 	return `Basic ${Buffer.from(`${harper.admin.username}:${harper.admin.password}`).toString('base64')}`;
 }
 
-// Stored ids are `<application>:<Next.js key>`. Next.js response-cache keys are opaque: a route's row is
-// the one whose key is, or ends with `/$` plus, the pathname in `normalizePagePath` form (`/` becomes `/index`).
+// Stored ids end with the Next.js key, after the application and, for a rendered entry, its build. Next.js
+// response-cache keys are opaque: a route's row is the one whose key is, or ends with `/$` plus, the pathname in
+// `normalizePagePath` form (`/` becomes `/index`).
 function isCacheKeyForRoute(id: string, pathname: string): boolean {
 	const normalized = pathname === '/' ? '/index' : pathname;
 	const key = id.slice(id.indexOf(':') + 1);

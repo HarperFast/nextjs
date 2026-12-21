@@ -12,7 +12,7 @@ describe('pageBuildKey', () => {
 		root = await mkdtemp(join(tmpdir(), 'nextjs-page-build-key-'));
 	});
 	afterEach(async () => {
-		await rm(root, { recursive: true, force: true });
+		if (root) await rm(root, { recursive: true, force: true });
 	});
 
 	/** A `.next` holding `files` (paths relative to `.next/static`, each with `content`). */
@@ -78,7 +78,7 @@ describe('readPageBuildKey', () => {
 		warnings = [];
 	});
 	afterEach(async () => {
-		await rm(root, { recursive: true, force: true });
+		if (root) await rm(root, { recursive: true, force: true });
 	});
 
 	async function dist(files: string[]): Promise<string> {
