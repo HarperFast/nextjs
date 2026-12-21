@@ -83,16 +83,24 @@ test('the handlers run at request time rather than being prerendered', async () 
 
 test('a "use cache" entry written on A is served from B without regeneration', async () => {
 	const key = bucket('cross-node');
+	const entries = async (node: typeof nodeA) => (await useCacheRows(node)).map((row) => `${row.id} ${row.timestamp}`);
+	const before = (await entries(nodeA)).length;
 
 	const onA = await readRig(nodeA, key);
 	expect(onA['served-by']).toBe(nodeA.name);
 	expect(onA['cached-by']).toBe(nodeA.name);
 
-	let onB: Record<string, string> = {};
+	// B is read only once it holds every entry A does. Read sooner, B misses, generates its own entry under the
+	// same key, and that one replaces A's on both nodes: the nonces then never match.
 	await expect(async () => {
-		onB = await readRig(nodeB, key);
-		expect(onB['cached-nonce']).toBe(onA['cached-nonce']);
+		const held = new Set(await entries(nodeB));
+		const rowsOnA = await entries(nodeA);
+		expect(rowsOnA.length).toBeGreaterThan(before);
+		expect(rowsOnA.filter((entry) => !held.has(entry))).toEqual([]);
 	}).toPass({ timeout: 20_000 });
+
+	const onB = await readRig(nodeB, key);
+	expect(onB['cached-nonce']).toBe(onA['cached-nonce']);
 
 	expect(onB['served-by'], 'B must have served the request').toBe(nodeB.name);
 	expect(onB['cached-by'], "the value must carry A's identity, proving it crossed the cluster").toBe(nodeA.name);
