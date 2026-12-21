@@ -1,7 +1,7 @@
 rest: true
 
 jsResource:
-  files: nonce.js
+  files: '*.js'
 
 '@harperfast/nextjs':
   package: '@harperfast/nextjs'

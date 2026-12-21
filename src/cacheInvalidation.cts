@@ -6,7 +6,7 @@ const USE_CACHE_TABLE = 'nextjs_use_cache';
 const INVALIDATION_TABLE = 'nextjs_cache_invalidation';
 
 // Matches the `expiration` of the cache tables in schema.graphql; used when a table does not report its own.
-const DEFAULT_CACHE_TTL_MS = 604_800_000;
+export const DEFAULT_CACHE_TTL_MS = 604_800_000;
 
 // The longest an entry is kept, whatever Next asks for: one year, which is Next's own `max` profile. It is
 // independent of the tables' `expiration`, which only applies to an entry written without an `expire` —

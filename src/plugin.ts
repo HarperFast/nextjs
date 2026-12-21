@@ -19,6 +19,7 @@ import { reloadOnMissingAction } from './actionReload.js';
 import { createNextHttpHandler, type NextRequestHandler } from './requestHandoff.js';
 import { OLD_BUILD_SWEEP_DELAY_MS, oldBuildSweepEnabled, sweepOtherBuilds } from './buildSweep.js';
 import { prebuiltBuildId } from './prebuilt.js';
+import { readPageBuildKey, uncachedPagesReason } from './pageBuildKey.js';
 
 import type NextModule14 from 'next-14';
 import type NextBuildModule14 from 'next-14/dist/cli/next-build.d.ts';
@@ -171,6 +172,12 @@ function getBuildId(scope: Scope) {
 		// Otherwise rethrow error
 		throw error;
 	}
+}
+
+/** Undefined caches no rendered pages. Under `next dev` a leftover BUILD_ID from an earlier production build must not be used. */
+async function getPageBuildKey(scope: Scope, config: NextPluginConfig): Promise<string | undefined> {
+	if (config.dev) return undefined;
+	return readPageBuildKey(join(scope.directory, '.next'), () => getBuildId(scope), scope.logger);
 }
 
 export async function handleApplication(scope: Scope) {
@@ -422,7 +429,8 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 	}
 
 	const cacheNamespaces = createRequire(import.meta.url)('./cacheNamespace.cjs') as typeof import('./cacheNamespace.cjs');
-	const cacheNamespace = cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName);
+	const pageKey = await getPageBuildKey(scope, config);
+	const cacheNamespace = cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, pageKey);
 	let nextConfig: { basePath?: string; cacheHandler?: string; distDir?: string } | undefined;
 	try {
 		await app.prepare();
@@ -434,6 +442,14 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 			if (nextConfig) cacheBindings.assertVersionedCacheConfig(scope.directory, nextConfig, cacheBinding);
 			else if (cacheBinding) throw new Error(`Cannot verify versioned cache configuration for Next.js ${next.version}: unsupported server shape`);
 			if (cacheBinding) await cacheBindings.assertVersionedCacheBuild(cacheBinding);
+		}
+
+		const uncachedReason = config.dev
+			? undefined
+			: await uncachedPagesReason(scope.directory, nextConfig?.distDir, pageKey, () => getPageBuildKey(scope, config));
+		if (uncachedReason) {
+			scope.logger.warn?.(`Rendered pages of ${scope.appName} are not cached: ${uncachedReason}`);
+			if (pageKey !== undefined) cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, undefined);
 		}
 	} catch (error) {
 		cacheNamespaces.unregisterCacheNamespace(scope.directory, cacheNamespace);
