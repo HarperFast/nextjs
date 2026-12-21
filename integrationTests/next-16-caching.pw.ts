@@ -134,6 +134,24 @@ test('ISR cache record is updated after revalidation', async ({ request, harper 
 	expect(after[0].lastModified).toBeGreaterThan(lastModifiedBefore);
 });
 
+test('a rendered row is kept for its revalidate plus the table\'s 7 days', async ({ request, harper }) => {
+	const SEVEN_DAYS_MS = 604_800_000;
+	const REVALIDATE_MS = 2_592_000_000;
+	await request.get(`${harper.httpURL}/long-lived`);
+
+	// A read does not extend a Harper row, so the expiry set on write has to cover the page's whole stale window
+	// (see the build key paragraph in src/DESIGN.md). The table's own expiration would drop it after 7 days.
+	await expect(async () => {
+		const response = await request.get(`${harper.httpURL}/IsrRows/`, { headers: { Authorization: authHeader(harper) } });
+		expect(response.status()).toBe(200);
+		const rows: Array<{ id: string; lastModified: number; expiresAt: number }> = await response.json();
+		const row = rows.find(({ id }) => isCacheKeyForRoute(id, '/long-lived'));
+		expect(row).toBeDefined();
+		const kept = row!.expiresAt - row!.lastModified;
+		expect(Math.abs(kept - (REVALIDATE_MS + SEVEN_DAYS_MS))).toBeLessThan(60_000);
+	}).toPass({ timeout: 15_000 });
+});
+
 test('revalidateTag records the invalidation and regenerates the entry', async ({ request, harper, page }) => {
 	const taggedURL = `${harper.httpURL}/tagged`;
 	const revalidateURL = `${harper.httpURL}/api/revalidate?tag=test-tag`;

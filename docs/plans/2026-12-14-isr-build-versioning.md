@@ -83,7 +83,7 @@ Next's `CachedRouteKind` (value kinds) is `APP_PAGE, APP_ROUTE, PAGES, FETCH, RE
 | Versioned FS cache | Separate handler, unchanged | verified |
 | Next 16.3.8+ `/route-cache/<kind>/<sha>/$<path>` keys | Wrapped like any other key; `toStorageKey` truncation keeps the `<app>:<buildId>:` prefix | verified (`storageKey.cts`) |
 | Next 16.5.1 | Same kind names, dev short-circuits, and `fetchCache` / `kind` split as 16.3.8 | verified (fixture `node_modules`) |
-| Next 16.4 | Not installed anywhere locally | untested |
+| Next 16.4 | Same kind names, dev short-circuits, and `fetchCache` / `kind` split as 16.3.8 | source read (16.4.6 tarball: `incremental-cache/index.js`, `response-cache/types.js`, `patch-fetch.js`, `unstable-cache.js`); not run |
 
 ## 5. Old rows and cleanup
 
@@ -143,10 +143,21 @@ Revised key (`f9b7f1a` onward):
 | Cross-model review (codex `gpt-6-luna`, Gemini `gemini-4-hydrogen-high`, Claude domain pass), 4 rounds ending in a full round at `7c1ae0e` | Converged, nits only. `c1694ca` addresses those nits and was not re-reviewed |
 | Integration tests on the revised key | Not run: the machine's loopback aliases were missing |
 
+Validation follow-up (2026-12-21, on `c1694ca` plus the test and refactor commits after it; Harper 5.3.4, one node):
+
+| Check | Result |
+| --- | --- |
+| Integration `build-scope.pw.ts` (replaces `next-16-build-scope.pw.ts`): build A, rebuild to B, then roll back to A's own `.next`, on Next 14.2.35, 15.5.31 and 16.5.1 | 3/3 pass. B serves only its page and chunks; A, rolled back, reads the row it wrote before the rebuild, and neither row is rewritten (observed) |
+| Same test with the handler made to read and write an unscoped copy of each page | 3/3 fail: the rebuilt app serves `BUILD_MARK_A` (observed) |
+| Integration `next-16-caching.pw.ts`, a page with `revalidate` of 30 days | Harper's expiry on the row is `lastModified` plus 37 days. With the expiry rule removed it is a year, Next 16.5.1's `expire` (observed) |
+| Unit (`npm test`) | 284/284 pass. The post-`prepare` checks moved to `pageBuildKey.ts` (`readPageBuildKey`, `uncachedPagesReason`) so each branch has a test: another `distDir`, a `.next` that changed, no chunks, unreadable static files or BUILD_ID |
+
 ## Open items
 
-- Next 16.4: kinds and the `fetchCache` / `kind` split are untested. 16.5's durable `'use cache'` keys are out of scope.
-- Rollback is unit-tested only. It was not exercised end to end, and [HarperFast/harper#3748](https://github.com/HarperFast/harper/issues/3748) blocks activating a kept release that loaded this plugin through `package:`.
+- Next 16.4: kinds and the `fetchCache` / `kind` split are read from source, not run. 16.5's durable `'use cache'` keys are out of scope.
+- Rollback is tested end to end by restoring a build's own `.next` (`build-scope.pw.ts`). Activating a kept release through `deploy_component` is not: [HarperFast/harper#3748](https://github.com/HarperFast/harper/issues/3748) blocks it for a release that loaded this plugin through `package:`.
+- Next 14 caches no rendered pages in the process that ran `next build`: `NEXT_PHASE` stays at the build phase, so its server reads an empty prerender manifest and renders every page dynamically (observed, 14.2.35). It predates this change and is not addressed here; a `prebuilt` deploy, or the next restart, caches normally. `build-scope.pw.ts` restarts the Next 14 fixture after each build for this reason.
+- The row expiry is observed on one node. That the expiry replicates with the row is not checked.
 - No ISR sweep (revised 2026-12-15): `set` caps a rendered row's `expiresAt` at its `revalidate` plus the table's 7 days. Deleting old rows sooner belongs to [#94](https://github.com/HarperFast/nextjs/issues/94). Rows written by 2.5.2 keep their expiry (7 days, or a `cacheLife` `expire` up to a year); the README gives the manual delete. Next 14 sends no `cacheControl`, so its rendered rows stay on the table's 7 days, as before.
 - A reused `BUILD_ID` is covered by the static-name digest, except where `.next/static` has no chunks; the plugin warns then.
 - A `distDir` other than `.next` turns off rendered-page caching (warned). Keying from `nextConfig.distDir` would need the key computed after `app.prepare()`; deferred.

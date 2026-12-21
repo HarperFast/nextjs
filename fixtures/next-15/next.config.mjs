@@ -1,3 +1,5 @@
-import { withHarper } from '@harperfast/nextjs';
+import { withHarper, cacheHandlerPath } from '@harperfast/nextjs';
 
-export default withHarper({});
+export default withHarper({
+	cacheHandler: cacheHandlerPath(import.meta.dirname),
+});

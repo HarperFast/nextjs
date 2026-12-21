@@ -1,3 +1,5 @@
-const { withHarper } = require('@harperfast/nextjs');
+const { withHarper, cacheHandlerPath } = require('@harperfast/nextjs');
 
-module.exports = withHarper({});
+module.exports = withHarper({
+	cacheHandler: cacheHandlerPath(__dirname),
+});
