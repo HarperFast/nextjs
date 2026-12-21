@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { startFixture, type FixtureInstance } from './fixture.ts';
@@ -11,7 +11,9 @@ const PAGE = '/build-scope';
 // each is run for real. Only the Next 16 fixture prerenders a partial shell.
 //
 // A Next 14 server in the process that ran `next build` reads an empty prerender manifest (`NEXT_PHASE` is left at the
-// build phase), renders every page dynamically and caches none. Its builds are therefore served by a second start.
+// build phase), renders every page dynamically and caches none. Its builds are therefore served by a second start,
+// in `prebuilt` mode: the build record may not have reached disk when the first is killed, and without it a plain
+// restart builds again.
 const FIXTURES = [
 	{ name: 'next-14-caching', partialPrerender: false, cachesOnlyAfterRestart: true },
 	{ name: 'next-15-caching', partialPrerender: false, cachesOnlyAfterRestart: false },
@@ -87,8 +89,11 @@ for (const { name: fixture, partialPrerender, cachesOnlyAfterRestart } of FIXTUR
 	test(`${fixture}: a rebuilt app serves its own page, and a rollback finds its own again`, async () => {
 		const node = await startFixture(fixture);
 		try {
-			if (cachesOnlyAfterRestart) await node.restart();
 			const directory = componentDir(node, fixture);
+			const config = join(directory, 'config.yaml');
+			const buildingConfig = readFileSync(config, 'utf8');
+			const servePrebuilt = () => writeFileSync(config, `${buildingConfig}\n  prebuilt: true\n`);
+			if (cachesOnlyAfterRestart) await node.restart(servePrebuilt);
 			const mark = join(directory, 'app', 'build-scope', 'build-mark.js');
 			const sourceA = readFileSync(mark, 'utf8');
 			const savedBuildA = join(node.harper.dataRootDir, 'build-scope-build-a');
@@ -105,10 +110,12 @@ for (const { name: fixture, partialPrerender, cachesOnlyAfterRestart } of FIXTUR
 			await node.restart(() => {
 				renameSync(join(directory, '.next'), savedBuildA);
 				writeFileSync(mark, sourceA.replace('BUILD_MARK_A', 'BUILD_MARK_B'));
+				writeFileSync(config, buildingConfig);
 			});
 			const buildB = buildId(node, fixture);
 			expect(buildB).not.toBe(buildA);
-			if (cachesOnlyAfterRestart) await node.restart();
+			if (cachesOnlyAfterRestart) await node.restart(servePrebuilt);
+			expect(buildId(node, fixture)).toBe(buildB);
 
 			await expectPageOfBuild(node, 'BUILD_MARK_B', 'BUILD_MARK_A');
 
@@ -123,7 +130,7 @@ for (const { name: fixture, partialPrerender, cachesOnlyAfterRestart } of FIXTUR
 				rmSync(join(directory, '.next'), { recursive: true, force: true });
 				renameSync(savedBuildA, join(directory, '.next'));
 				writeFileSync(mark, sourceA);
-				appendFileSync(join(directory, 'config.yaml'), '\n  prebuilt: true\n');
+				servePrebuilt();
 			});
 			expect(buildId(node, fixture)).toBe(buildA);
 
