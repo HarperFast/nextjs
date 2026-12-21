@@ -11,15 +11,15 @@ import * as harper from 'harper';
 import type { Scope, Config, FilesOption } from 'harper';
 
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { withBuildLock, type BuildInfoTable } from './buildLock.js';
 import { reloadOnMissingAction } from './actionReload.js';
 import { createNextHttpHandler, type NextRequestHandler } from './requestHandoff.js';
 import { OLD_BUILD_SWEEP_DELAY_MS, oldBuildSweepEnabled, sweepOtherBuilds } from './buildSweep.js';
 import { prebuiltBuildId } from './prebuilt.js';
-import { pageBuildKey } from './pageBuildKey.js';
+import { readPageBuildKey, uncachedPagesReason } from './pageBuildKey.js';
 
 import type NextModule14 from 'next-14';
 import type NextBuildModule14 from 'next-14/dist/cli/next-build.d.ts';
@@ -174,38 +174,10 @@ function getBuildId(scope: Scope) {
 	}
 }
 
-const warnedNoChunks = new Set<string>();
-
-function hasEntries(directory: string): boolean {
-	try {
-		return readdirSync(directory).length > 0;
-	} catch {
-		return false;
-	}
-}
-
-/**
- * Undefined caches no rendered pages, as does any error reading the build. Under `next dev` a leftover BUILD_ID from an earlier production
- * build must not be used.
- */
+/** Undefined caches no rendered pages. Under `next dev` a leftover BUILD_ID from an earlier production build must not be used. */
 async function getPageBuildKey(scope: Scope, config: NextPluginConfig): Promise<string | undefined> {
 	if (config.dev) return undefined;
-	try {
-		const buildId = getBuildId(scope);
-		if (buildId === null) return undefined;
-		const distDirectory = join(scope.directory, '.next');
-		// No chunks means static files are served from elsewhere (a CDN), so the digest adds nothing to BUILD_ID.
-		if (!hasEntries(join(distDirectory, 'static', 'chunks')) && !warnedNoChunks.has(scope.directory)) {
-			warnedNoChunks.add(scope.directory);
-			scope.logger.warn?.(
-				`${distDirectory}/static has no chunks, so rendered pages are keyed by BUILD_ID alone: builds that share a BUILD_ID but not their chunks will share pages`
-			);
-		}
-		return await pageBuildKey(distDirectory, buildId);
-	} catch (error) {
-		scope.logger.warn?.("Could not identify the build's static files, so its rendered pages are not cached: ", error);
-		return undefined;
-	}
+	return readPageBuildKey(join(scope.directory, '.next'), () => getBuildId(scope), scope.logger);
 }
 
 export async function handleApplication(scope: Scope) {
@@ -472,14 +444,9 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 			if (cacheBinding) await cacheBindings.assertVersionedCacheBuild(cacheBinding);
 		}
 
-		// The key was read before Next loaded its build: a `.next` replaced in between would key pages to the wrong build.
-		const distDir = nextConfig?.distDir;
-		let uncachedReason: string | undefined;
-		if (!config.dev && distDir !== undefined && resolve(scope.directory, distDir) !== resolve(scope.directory, '.next')) {
-			uncachedReason = `its distDir is ${distDir}, and rendered pages are keyed from .next only`;
-		} else if (pageKey !== undefined && (await getPageBuildKey(scope, config)) !== pageKey) {
-			uncachedReason = `.next changed while Next.js loaded it, so the build it serves is not the one its key (${pageKey}) was read from`;
-		}
+		const uncachedReason = config.dev
+			? undefined
+			: await uncachedPagesReason(scope.directory, nextConfig?.distDir, pageKey, () => getPageBuildKey(scope, config));
 		if (uncachedReason) {
 			scope.logger.warn?.(`Rendered pages of ${scope.appName} are not cached: ${uncachedReason}`);
 			if (pageKey !== undefined) cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName, undefined);
