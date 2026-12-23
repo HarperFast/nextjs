@@ -27,7 +27,9 @@ function removeBuild(node: FixtureInstance) {
 }
 
 async function clickPing(page: Page): Promise<CapturedAction> {
-	const request = page.waitForRequest((candidate) => candidate.method() === 'POST' && !!candidate.headers()['next-action']);
+	const request = page.waitForRequest(
+		(candidate) => candidate.method() === 'POST' && !!candidate.headers()['next-action']
+	);
 	await page.getByRole('button', { name: 'Ping' }).click();
 	const sent = await request;
 	const headers = sent.headers();
@@ -56,7 +58,7 @@ async function replay(origin: string, action: CapturedAction, cookie?: string) {
 	const response = await fetch(`${origin}/`, {
 		method: 'POST',
 		headers: {
-			accept: 'text/x-component',
+			'accept': 'text/x-component',
 			'content-type': action.headers['content-type'],
 			'next-action': action.id,
 			'next-router-state-tree': action.headers['next-router-state-tree'],
@@ -94,7 +96,11 @@ test('a page open across a rebuild reloads once when its action is missing, then
 		await expect(page.getByTestId('result')).toHaveText('pong');
 		expect(rebuilt.id).not.toBe(original.id);
 
-		expect(await replay(node.harper.httpURL, original)).toEqual({ actionNotFound: null, redirect: '/;replace', guardSet: true });
+		expect(await replay(node.harper.httpURL, original)).toEqual({
+			actionNotFound: null,
+			redirect: '/;replace',
+			guardSet: true,
+		});
 		expect(await replay(node.harper.httpURL, original, `${GUARD_COOKIE}=1`)).toEqual({
 			actionNotFound: '1',
 			redirect: null,
@@ -137,7 +143,10 @@ test('a page under a basePath reloads to the same page', async ({ page }) => {
 		const config = join(componentDir(node.harper.dataRootDir), 'next.config.mjs');
 		await node.restart(() => {
 			removeBuild(node)();
-			writeFileSync(config, readFileSync(config, 'utf8').replace('withHarper({})', "withHarper({ basePath: '/docs' })"));
+			writeFileSync(
+				config,
+				readFileSync(config, 'utf8').replace('withHarper({})', "withHarper({ basePath: '/docs' })")
+			);
 		});
 		await page.goto(`${node.harper.httpURL}/docs?tab=1`);
 		const original = await clickPing(page);
@@ -153,7 +162,7 @@ test('a page under a basePath reloads to the same page', async ({ page }) => {
 		const replayed = await fetch(`${node.harper.httpURL}/docs?tab=1`, {
 			method: 'POST',
 			headers: {
-				accept: 'text/x-component',
+				'accept': 'text/x-component',
 				'content-type': original.headers['content-type'],
 				'next-action': original.id,
 				'next-router-state-tree': original.headers['next-router-state-tree'],
@@ -162,7 +171,9 @@ test('a page under a basePath reloads to the same page', async ({ page }) => {
 		});
 		await replayed.arrayBuffer();
 		expect(replayed.headers.get('x-action-redirect')).toBe('/?tab=1;replace');
-		expect(replayed.headers.getSetCookie().find((value) => value.startsWith(`${GUARD_COOKIE}=1;`))).toContain('Path=/docs;');
+		expect(replayed.headers.getSetCookie().find((value) => value.startsWith(`${GUARD_COOKIE}=1;`))).toContain(
+			'Path=/docs;'
+		);
 	} finally {
 		await node.stop();
 	}
@@ -184,7 +195,11 @@ test('reloadOnMissingAction: false keeps Next.js’s error', async ({ page }) =>
 		await clickPing(page);
 		await expect(page.getByTestId('result')).toContainText(ACTION_NOT_FOUND);
 		expect(await isSameDocument(page)).toBe(true);
-		expect(await replay(node.harper.httpURL, original)).toEqual({ actionNotFound: '1', redirect: null, guardSet: false });
+		expect(await replay(node.harper.httpURL, original)).toEqual({
+			actionNotFound: '1',
+			redirect: null,
+			guardSet: false,
+		});
 	} finally {
 		await node.stop();
 	}

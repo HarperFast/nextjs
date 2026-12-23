@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  ci:
+    uses: HarperFast/workflows/.github/workflows/plugin-ci.yaml@a3421d7e70a822410f24aadc06370bfdedd43ad7 # pre-v1.0.0 (HarperFast/workflows#1)
+    permissions:
+      contents: read
+    with:
+      # lint joins once its findings are fixed
+      scripts: format:check test
+      playwright: true
+      # The cluster suite builds its rig inside the Pro image before any test runs.
+      integration-timeout-minutes: 30
+      # The runner has Docker and the Pro image is public, so the cluster suite must run, not skip.
+      integration-env: HARPER_CLUSTER_REQUIRED=1
+      failure-artifacts: |
+        /tmp/harper-test-logs
+        integrationTests/test-results

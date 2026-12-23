@@ -128,7 +128,12 @@ function makeDeps(
 		invalidation?: ReturnType<typeof makeInvalidationTable>;
 		now?: number;
 	} = {}
-): InvalidationDeps & { sleeps: number[]; errors: unknown[]; runSweeps: () => Promise<void>; sweepCount: () => number } {
+): InvalidationDeps & {
+	sleeps: number[];
+	errors: unknown[];
+	runSweeps: () => Promise<void>;
+	sweepCount: () => number;
+} {
 	const isr = overrides.isr ?? makeCacheTable([]);
 	const useCache = overrides.useCache ?? makeCacheTable([]);
 	const invalidationTable = overrides.invalidation ?? makeInvalidationTable();
@@ -216,7 +221,10 @@ describe('tombstoneToInvalidation', () => {
 
 		resetInvalidationStateForTesting();
 		noteInvalidation('posts', legacy as TagInvalidation, { tagsManifestModule: null, now: () => now });
-		noteInvalidation('posts', invalidation({ stale: now + 10, at: now + 10 }), { tagsManifestModule: null, now: () => now });
+		noteInvalidation('posts', invalidation({ stale: now + 10, at: now + 10 }), {
+			tagsManifestModule: null,
+			now: () => now,
+		});
 		assert.equal(cacheInvalidations.get('posts')?.stale, now + 10);
 	});
 });
@@ -303,7 +311,9 @@ describe('Next tags manifest mirror', () => {
 	});
 
 	it('does nothing for Next 14, which has no manifest', () => {
-		assert.doesNotThrow(() => noteInvalidation('a', invalidation({ expired: 1000, at: 1000 }), { tagsManifestModule: null }));
+		assert.doesNotThrow(() =>
+			noteInvalidation('a', invalidation({ expired: 1000, at: 1000 }), { tagsManifestModule: null })
+		);
 	});
 
 	it('withdraws a pruned invalidation only if the manifest still holds it', () => {
@@ -334,7 +344,7 @@ describe('pruneInvalidations', () => {
 });
 
 describe('entryExpiresAt', () => {
-	it("expires an entry when Next says it stops being usable", () => {
+	it('expires an entry when Next says it stops being usable', () => {
 		assert.equal(entryExpiresAt(1000, 3600, 1000), 1000 + 3_600_000);
 	});
 
@@ -484,7 +494,10 @@ describe('recordInvalidation', () => {
 		const invalidationTable = makeInvalidationTable();
 		const deps = makeDeps({ invalidation: invalidationTable, now: 1000 });
 
-		await Promise.all([recordInvalidation(['products'], undefined, deps), recordInvalidation(['products'], undefined, deps)]);
+		await Promise.all([
+			recordInvalidation(['products'], undefined, deps),
+			recordInvalidation(['products'], undefined, deps),
+		]);
 
 		assert.equal(invalidationTable.puts.length, 1);
 		assert.equal(deps.sweepCount(), 1);
@@ -955,12 +968,16 @@ describe('runWithConcurrency', () => {
 	it('never exceeds the concurrency limit', async () => {
 		let active = 0;
 		let peak = 0;
-		await runWithConcurrency(Array.from({ length: 20 }, (_, i) => i), 3, async () => {
-			active += 1;
-			peak = Math.max(peak, active);
-			await Promise.resolve();
-			active -= 1;
-		});
+		await runWithConcurrency(
+			Array.from({ length: 20 }, (_, i) => i),
+			3,
+			async () => {
+				active += 1;
+				peak = Math.max(peak, active);
+				await Promise.resolve();
+				active -= 1;
+			}
+		);
 		assert.ok(peak <= 3, `peak concurrency ${peak} exceeded limit`);
 	});
 
@@ -969,6 +986,9 @@ describe('runWithConcurrency', () => {
 		await runWithConcurrency([1, 2, 3, 4, 5], 2, async (item) => {
 			seen.push(item);
 		});
-		assert.deepEqual(seen.sort((a, b) => a - b), [1, 2, 3, 4, 5]);
+		assert.deepEqual(
+			seen.sort((a, b) => a - b),
+			[1, 2, 3, 4, 5]
+		);
 	});
 });

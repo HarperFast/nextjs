@@ -38,7 +38,7 @@ test('without a reachable flush, the build child does not see unflushed writes',
 // The build must not leave the serving process read-only, or writes after the build fail.
 test('Harper still accepts writes after the build', async ({ request, harper }) => {
 	const headers = {
-		authorization: `Basic ${Buffer.from(`${harper.admin.username}:${harper.admin.password}`).toString('base64')}`,
+		'authorization': `Basic ${Buffer.from(`${harper.admin.username}:${harper.admin.password}`).toString('base64')}`,
 		'content-type': 'application/json',
 	};
 

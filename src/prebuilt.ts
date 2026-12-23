@@ -14,8 +14,13 @@ export function prebuiltBuildId(directory: string): string {
 		buildId = readFileSync(buildIdPath, 'utf-8').trim();
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-		throw new Error(`Prebuilt mode is enabled, but ${buildIdPath} does not exist, so the .next folder holds no finished build`);
+		throw new Error(
+			`Prebuilt mode is enabled, but ${buildIdPath} does not exist, so the .next folder holds no finished build`
+		);
 	}
-	if (!buildId) throw new Error(`Prebuilt mode is enabled, but ${buildIdPath} is empty, so the .next folder holds no finished build`);
+	if (!buildId)
+		throw new Error(
+			`Prebuilt mode is enabled, but ${buildIdPath} is empty, so the .next folder holds no finished build`
+		);
 	return buildId;
 }

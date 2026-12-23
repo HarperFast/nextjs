@@ -323,7 +323,9 @@ function getTagsManifest(deps: InvalidationDeps): TagsManifest | undefined {
 	if (loadedTagsManifest) return loadedTagsManifest;
 	try {
 		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		loadedTagsManifest = classifyTagsManifest(require('next/dist/server/lib/incremental-cache/tags-manifest.external.js'));
+		loadedTagsManifest = classifyTagsManifest(
+			require('next/dist/server/lib/incremental-cache/tags-manifest.external.js')
+		);
 	} catch (error) {
 		if ((error as { code?: string } | undefined)?.code !== 'MODULE_NOT_FOUND') {
 			getLogger(deps).error('[CacheHandler] could not load the Next tags manifest', error);
@@ -630,7 +632,12 @@ async function* rowsTagged(table: SweepableTable, tag: string): AsyncIterable<Ca
 	}
 }
 
-async function sweepTable(table: SweepableTable, tag: string, expiredAt: number, deps: InvalidationDeps): Promise<number> {
+async function sweepTable(
+	table: SweepableTable,
+	tag: string,
+	expiredAt: number,
+	deps: InvalidationDeps
+): Promise<number> {
 	const sleep = deps.sleep ?? defaultSleep;
 	const ids: string[] = [];
 	for await (const row of rowsTagged(table, tag)) {

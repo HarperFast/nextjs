@@ -77,7 +77,7 @@ const cases = [
 
 for (const { name, encoding } of cases) {
 	test(`streams the PPR static shell before the dynamic content over ${name} (${encoding})`, async ({ harper }) => {
-		const headers = { accept: 'text/html', 'accept-encoding': encoding };
+		const headers = { 'accept': 'text/html', 'accept-encoding': encoding };
 		const timeline =
 			name === 'HTTP/2'
 				? await getHttp2(`https://${harper.hostname}:${SECURE_PORT}`, '/ppr', headers)

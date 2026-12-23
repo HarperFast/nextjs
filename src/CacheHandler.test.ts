@@ -12,8 +12,10 @@ import {
 
 // Load the handler through `require`, the way Next.js loads it, rather than through ESM interop — a
 // default import would bind to `module.exports` itself rather than the class.
-const HarperCacheHandler = createRequire(import.meta.url)('./CacheHandler.cjs')
-	.default as new (ctx?: { revalidatedTags?: string[]; serverDistDir?: string }) => {
+const HarperCacheHandler = createRequire(import.meta.url)('./CacheHandler.cjs').default as new (ctx?: {
+	revalidatedTags?: string[];
+	serverDistDir?: string;
+}) => {
 	get(key: string, ctx: unknown): Promise<{ lastModified?: number } | null>;
 	set(key: string, data: unknown, ctx: unknown): Promise<void>;
 	revalidateTag(tags: string | string[], durations?: { expire?: number }): Promise<void>;
@@ -137,9 +139,13 @@ describe('HarperCacheHandler per-entry cache lives', () => {
 		const { puts } = installDatabases();
 		const handler = new HarperCacheHandler();
 
-		await handler.set('/page', appPage([]) as never, {
-			cacheControl: { revalidate: 300, expire: 3600 },
-		} as never);
+		await handler.set(
+			'/page',
+			appPage([]) as never,
+			{
+				cacheControl: { revalidate: 300, expire: 3600 },
+			} as never
+		);
 
 		assert.equal(puts.length, 1);
 		assert.equal(puts[0].value.revalidate, 300);
@@ -178,9 +184,13 @@ describe('HarperCacheHandler per-entry cache lives', () => {
 		const { puts } = installDatabases();
 		const handler = new HarperCacheHandler();
 
-		await handler.set('/page', appPage([]) as never, {
-			cacheControl: { revalidate: false, expire: 3600 },
-		} as never);
+		await handler.set(
+			'/page',
+			appPage([]) as never,
+			{
+				cacheControl: { revalidate: false, expire: 3600 },
+			} as never
+		);
 
 		assert.equal(puts[0].value.revalidate, undefined);
 	});
@@ -308,7 +318,11 @@ describe('HarperCacheHandler on tag invalidation', () => {
 		const handler = new HarperCacheHandler();
 		await handler.revalidateTag(['posts'], { expire: 31_536_000 });
 		await new Promise((resolve) => setTimeout(resolve, 5));
-		await handler.set('/f', fetchValue(), { fetchCache: true, tags: ['posts'], cacheControl: { revalidate: 60 } } as never);
+		await handler.set('/f', fetchValue(), {
+			fetchCache: true,
+			tags: ['posts'],
+			cacheControl: { revalidate: 60 },
+		} as never);
 
 		assert.notEqual(await handler.get('/f', fetchCtx(['posts'])), null);
 	});
@@ -380,7 +394,7 @@ describe('HarperCacheHandler reads before the tombstones are loaded', () => {
 	});
 });
 
-describe('HarperCacheHandler keeps each application\'s entries apart', () => {
+describe("HarperCacheHandler keeps each application's entries apart", () => {
 	// Next.js keys a page by its source route alone, so every app serving /isr asks for this same key.
 	const ISR_KEY = '/route-cache/APP_PAGE/c38585bae9266f2d684c4cd533090fd2a7343508ef724dfe5c9c985af08154be/$/isr';
 	const page = (html: string) => ({ ...appPage([]), html });
@@ -414,8 +428,16 @@ describe('HarperCacheHandler keeps each application\'s entries apart', () => {
 		cacheNamespaces.registerCacheNamespace('/srv/components/outer/', 'outer');
 		cacheNamespaces.registerCacheNamespace('/srv/components/outer/inner', 'inner');
 
-		await new HarperCacheHandler({ serverDistDir: '/srv/components/outer/inner/build/server' }).set('/a', page('x') as never, pageCtx);
-		await new HarperCacheHandler({ serverDistDir: '/srv/components/outer/./.next/server' }).set('/a', page('y') as never, pageCtx);
+		await new HarperCacheHandler({ serverDistDir: '/srv/components/outer/inner/build/server' }).set(
+			'/a',
+			page('x') as never,
+			pageCtx
+		);
+		await new HarperCacheHandler({ serverDistDir: '/srv/components/outer/./.next/server' }).set(
+			'/a',
+			page('y') as never,
+			pageCtx
+		);
 
 		assert.deepEqual(
 			puts.map((put) => put.key),
@@ -440,7 +462,11 @@ describe('HarperCacheHandler keeps each application\'s entries apart', () => {
 		cacheNamespaces.registerCacheNamespace('/srv/components/shop', 'shop');
 		cacheNamespaces.unregisterCacheNamespace('/srv/components/shop', failedLoad);
 
-		await new HarperCacheHandler({ serverDistDir: '/srv/components/shop/.next/server' }).set('/a', page('x') as never, pageCtx);
+		await new HarperCacheHandler({ serverDistDir: '/srv/components/shop/.next/server' }).set(
+			'/a',
+			page('x') as never,
+			pageCtx
+		);
 
 		assert.equal(puts[0].key, 'shop:/a');
 	});

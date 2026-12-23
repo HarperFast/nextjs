@@ -11,7 +11,7 @@ function authHeader(harper: { admin: { username: string; password: string } }) {
 
 async function searchUseCache(request: any, harper: any, attributes = ['id', 'tags', 'timestamp']) {
 	const response = await request.post(harper.operationsAPIURL, {
-		headers: { 'Content-Type': 'application/json', Authorization: authHeader(harper) },
+		headers: { 'Content-Type': 'application/json', 'Authorization': authHeader(harper) },
 		data: {
 			operation: 'search_by_value',
 			database: DATABASE,
@@ -66,7 +66,7 @@ test('every worker serves the same cached value', async ({ page, harper }) => {
 
 async function searchTombstone(request: any, harper: any, tag: string) {
 	const response = await request.post(harper.operationsAPIURL, {
-		headers: { 'Content-Type': 'application/json', Authorization: authHeader(harper) },
+		headers: { 'Content-Type': 'application/json', 'Authorization': authHeader(harper) },
 		data: {
 			operation: 'search_by_value',
 			database: DATABASE,
@@ -78,7 +78,9 @@ async function searchTombstone(request: any, harper: any, tag: string) {
 	});
 	expect(response.status()).toBe(200);
 	const [row] = await response.json();
-	return row as { timestamp: number; stale?: number; expired?: number; lapsesAt: number; $expiresAt?: number } | undefined;
+	return row as
+		| { timestamp: number; stale?: number; expired?: number; lapsesAt: number; $expiresAt?: number }
+		| undefined;
 }
 
 const WEEK_MS = 604_800_000;
@@ -161,7 +163,14 @@ test('cache lives from cacheLife round-trip into the stored entry', async ({ pag
 	await page.goto(`${harper.httpURL}/cached`);
 	await expect(page.getByTestId('nonce')).not.toHaveText('loading');
 
-	const rows = await searchUseCache(request, harper, ['id', 'timestamp', 'revalidate', 'expire', 'stale', '$expiresAt']);
+	const rows = await searchUseCache(request, harper, [
+		'id',
+		'timestamp',
+		'revalidate',
+		'expire',
+		'stale',
+		'$expiresAt',
+	]);
 	const withLives = rows.find((row: { revalidate?: number }) => typeof row.revalidate === 'number');
 
 	// Without these persisted, the entry reads back as revalidate: 0 and is regenerated on every read.

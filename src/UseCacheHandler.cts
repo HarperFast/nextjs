@@ -66,7 +66,9 @@ function getTable(): UseCacheTable | undefined {
 }
 
 function getLogger(): { error(...args: unknown[]): void; info?(...args: unknown[]): void } {
-	return (globalThis as { logger?: { error(...args: unknown[]): void; info?(...args: unknown[]): void } }).logger ?? console;
+	return (
+		(globalThis as { logger?: { error(...args: unknown[]): void; info?(...args: unknown[]): void } }).logger ?? console
+	);
 }
 
 /** Drain the entry's stream. Returns undefined if it errors, so a partial render is never cached. */
@@ -84,7 +86,6 @@ async function drain(stream: ReadableStream<Uint8Array>): Promise<Buffer | undef
 	}
 	return Buffer.concat(chunks);
 }
-
 
 /**
  * A fresh stream over the stored value, or undefined when it cannot be read. Harper returns a Blob for

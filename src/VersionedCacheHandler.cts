@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { getCacheBinding, isProductionCache, stockCacheConstructor, type FileSystemCacheContext } from './versionedCache.cjs';
+import {
+	getCacheBinding,
+	isProductionCache,
+	stockCacheConstructor,
+	type FileSystemCacheContext,
+} from './versionedCache.cjs';
 import type FileSystemCache from 'next/dist/server/lib/incremental-cache/file-system-cache.js';
 
 const noCache = {
@@ -27,7 +32,9 @@ export default class VersionedCacheHandler {
 		}
 		this.binding = context.dev ? undefined : getCacheBinding(context.serverDistDir);
 		if (!this.binding && !context.dev && isProductionCache(context.serverDistDir)) {
-			throw new Error('VersionedCacheHandler has no production build binding; check .next/required-server-files.json and restart the application');
+			throw new Error(
+				'VersionedCacheHandler has no production build binding; check .next/required-server-files.json and restart the application'
+			);
 		}
 		const constructor = this.binding?.FileSystemCache ?? stockCacheConstructor(context.serverDistDir);
 		this.runtime = new constructor({
@@ -64,7 +71,12 @@ export default class VersionedCacheHandler {
 	}
 
 	private runtimeEntryFile(key: string, fetch: boolean): string {
-		return join(this.binding!.cacheDirectory, 'entries', fetch ? 'fetch' : 'render', createHash('sha256').update(key).digest('hex'));
+		return join(
+			this.binding!.cacheDirectory,
+			'entries',
+			fetch ? 'fetch' : 'render',
+			createHash('sha256').update(key).digest('hex')
+		);
 	}
 
 	revalidateTag(...args: Parameters<FileSystemCache['revalidateTag']>): ReturnType<FileSystemCache['revalidateTag']> {

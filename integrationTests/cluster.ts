@@ -189,11 +189,24 @@ export function stageRig(pluginRoot: string): string {
 	const asHost = typeof process.getuid === 'function' ? [`${process.getuid()}:${process.getgid?.() ?? 0}`] : [];
 	const run = (entrypoint: string, args: string[]) =>
 		docker([
-			'run', '--rm', '-v', `${staging}:/app`, '-w', '/app', '-e', 'RIG_NODE=build',
+			'run',
+			'--rm',
+			'-v',
+			`${staging}:/app`,
+			'-w',
+			'/app',
+			'-e',
+			'RIG_NODE=build',
 			...(asHost.length ? ['--user', asHost[0]] : []),
 			// That uid has no home in the image, so keep npm's cache and logs off one.
-			'-e', 'HOME=/tmp', '-e', 'npm_config_cache=/tmp/.npm',
-			'--entrypoint', entrypoint, PRO_IMAGE, ...args,
+			'-e',
+			'HOME=/tmp',
+			'-e',
+			'npm_config_cache=/tmp/.npm',
+			'--entrypoint',
+			entrypoint,
+			PRO_IMAGE,
+			...args,
 		]);
 
 	run('npm', ['install', '--install-links', '--no-audit', '--no-fund']);
@@ -223,14 +236,47 @@ export async function startCluster(pluginRoot: string): Promise<void> {
 		const opsPort = new URL(node.opsURL).port;
 		const httpPort = new URL(node.httpURL).port;
 		docker([
-			'run', '-d', '--name', node.name, '--network', NETWORK, '--hostname', node.name,
-			'-e', 'TC_AGREEMENT=yes', '-e', 'ROOTPATH=/tmp/hdb', '-e', 'DEFAULTS_MODE=dev',
-			'-e', `HDB_ADMIN_USERNAME=${CREDENTIALS.username}`, '-e', `HDB_ADMIN_PASSWORD=${CREDENTIALS.password}`,
-			'-e', 'OPERATIONSAPI_NETWORK_PORT=9925', '-e', 'HTTP_PORT=9926', '-e', 'HTTP_NETWORK_PORT=9926',
-			'-e', 'LOGGING_STDSTREAMS=true', '-e', `REPLICATION_HOSTNAME=${node.name}`,
-			'-e', `NODE_HOSTNAME=${node.name}`, '-e', `RIG_NODE=${node.rigNode}`,
-			'-p', `${opsPort}:9925`, '-p', `${httpPort}:9926`,
-			'-v', `${dir}:/component`, PRO_IMAGE, 'run', '/component',
+			'run',
+			'-d',
+			'--name',
+			node.name,
+			'--network',
+			NETWORK,
+			'--hostname',
+			node.name,
+			'-e',
+			'TC_AGREEMENT=yes',
+			'-e',
+			'ROOTPATH=/tmp/hdb',
+			'-e',
+			'DEFAULTS_MODE=dev',
+			'-e',
+			`HDB_ADMIN_USERNAME=${CREDENTIALS.username}`,
+			'-e',
+			`HDB_ADMIN_PASSWORD=${CREDENTIALS.password}`,
+			'-e',
+			'OPERATIONSAPI_NETWORK_PORT=9925',
+			'-e',
+			'HTTP_PORT=9926',
+			'-e',
+			'HTTP_NETWORK_PORT=9926',
+			'-e',
+			'LOGGING_STDSTREAMS=true',
+			'-e',
+			`REPLICATION_HOSTNAME=${node.name}`,
+			'-e',
+			`NODE_HOSTNAME=${node.name}`,
+			'-e',
+			`RIG_NODE=${node.rigNode}`,
+			'-p',
+			`${opsPort}:9925`,
+			'-p',
+			`${httpPort}:9926`,
+			'-v',
+			`${dir}:/component`,
+			PRO_IMAGE,
+			'run',
+			'/component',
 		]);
 	}
 
@@ -290,7 +336,7 @@ export async function waitForNode(node: ClusterNode, timeoutMs = 180_000): Promi
 export async function operation(node: ClusterNode, body: Record<string, unknown>): Promise<unknown> {
 	const response = await fetch(`${node.opsURL}/`, {
 		method: 'POST',
-		headers: { 'Content-Type': 'application/json', Authorization: authHeader() },
+		headers: { 'Content-Type': 'application/json', 'Authorization': authHeader() },
 		body: JSON.stringify(body),
 	});
 	if (!response.ok) {

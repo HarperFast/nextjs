@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { createServer as createHttpServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
+import {
+	createServer as createHttpServer,
+	request as httpRequest,
+	type IncomingMessage,
+	type ServerResponse,
+} from 'node:http';
 import { connect, createServer as createHttp2Server } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 
@@ -35,7 +40,11 @@ function actionRequest(overrides: { method?: string; url?: string; headers?: Rec
 }
 
 // What Next.js 16 does in `handleUnrecognizedFetchAction`.
-function sendActionNotFound(response: { setHeader(name: string, value: string): unknown; statusCode: number; end(body: string): void }) {
+function sendActionNotFound(response: {
+	setHeader(name: string, value: string): unknown;
+	statusCode: number;
+	end(body: string): void;
+}) {
 	response.setHeader('x-nextjs-action-not-found', '1');
 	response.setHeader('content-type', 'text/plain');
 	response.statusCode = 409;
@@ -171,10 +180,13 @@ describe('reloadOnMissingAction on real responses', () => {
 		const { port } = server.address() as AddressInfo;
 		try {
 			return await new Promise<IncomingMessage>((resolve, reject) => {
-				const request = httpRequest({ host: '127.0.0.1', port, path: url, method: 'POST', headers: { 'next-action': 'abc' } }, (response) => {
-					response.resume();
-					response.on('end', () => resolve(response));
-				});
+				const request = httpRequest(
+					{ host: '127.0.0.1', port, path: url, method: 'POST', headers: { 'next-action': 'abc' } },
+					(response) => {
+						response.resume();
+						response.on('end', () => resolve(response));
+					}
+				);
 				request.on('error', reject);
 				request.end();
 			});

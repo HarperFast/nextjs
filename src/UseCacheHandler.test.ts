@@ -2,11 +2,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { createRequire } from 'node:module';
 
-import {
-	cacheInvalidations,
-	resetInvalidationStateForTesting,
-	type TagInvalidation,
-} from './cacheInvalidation.cjs';
+import { cacheInvalidations, resetInvalidationStateForTesting, type TagInvalidation } from './cacheInvalidation.cjs';
 import { toStorageKey } from './UseCacheHandler.cjs';
 
 interface UseCacheEntry {
@@ -362,10 +358,7 @@ describe('UseCacheHandler cache lives', () => {
 	});
 
 	it('withholds an entry past its expire window', async () => {
-		await handler.set(
-			'expired',
-			Promise.resolve(entry({ timestamp: Date.now() - 120_000, expire: 60 }))
-		);
+		await handler.set('expired', Promise.resolve(entry({ timestamp: Date.now() - 120_000, expire: 60 })));
 
 		assert.equal(await handler.get('expired', []), undefined);
 	});
@@ -386,10 +379,7 @@ describe('UseCacheHandler cache lives', () => {
 	});
 
 	it('stores fractional cache lives as integers', async () => {
-		await handler.set(
-			'fractional-lives',
-			Promise.resolve(entry({ stale: 30.5, revalidate: 120.9, expire: 900.1 }))
-		);
+		await handler.set('fractional-lives', Promise.resolve(entry({ stale: 30.5, revalidate: 120.9, expire: 900.1 })));
 
 		const result = await handler.get('fractional-lives', []);
 
@@ -474,7 +464,7 @@ describe('UseCacheHandler tags', () => {
 		assert.ok(cacheInvalidations.has('products'));
 	});
 
-	it('serves a tag-stale entry for background revalidation, the way Next\'s own handler does', async () => {
+	it("serves a tag-stale entry for background revalidation, the way Next's own handler does", async () => {
 		const now = Date.now();
 		await handler.set('tagged', Promise.resolve(entry({ tags: ['products'], timestamp: now, revalidate: 300 })));
 		invalidate('products', { stale: now + 1000, at: now + 1000 });
@@ -542,7 +532,16 @@ describe('UseCacheHandler blob reads', () => {
 	});
 
 	function storeRow(key: string, value: unknown, overrides: Record<string, unknown> = {}) {
-		rows.set(key, { id: key, value, tags: [], timestamp: Date.now(), revalidate: 300, expire: 3600, stale: 60, ...overrides });
+		rows.set(key, {
+			id: key,
+			value,
+			tags: [],
+			timestamp: Date.now(),
+			revalidate: 300,
+			expire: 3600,
+			stale: 60,
+			...overrides,
+		});
 	}
 
 	it('streams a Blob from storage instead of reading it whole', async () => {
@@ -661,12 +660,12 @@ describe('UseCacheHandler oversized keys carrying a lone surrogate', () => {
 	});
 
 	// Before the digest moved to UTF-16 code units this served one cache boundary's bytes for another's key.
-	it('does not serve one key\'s entry for a different key', async () => {
+	it("does not serve one key's entry for a different key", async () => {
 		await handler.set(keyA, Promise.resolve(entry({ value: streamOf('A payload') })));
 
 		const result = await handler.get(keyB, []);
 
-		assert.equal(result, undefined, 'keyB got keyA\'s entry: the two keys collapsed onto one row');
+		assert.equal(result, undefined, "keyB got keyA's entry: the two keys collapsed onto one row");
 	});
 
 	// Comparing a stored `cacheKey` column against the incoming key cannot resolve the collision above:
