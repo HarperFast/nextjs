@@ -104,7 +104,7 @@ Releases are cut by semantic-release from the commits on `main`, so what lands t
 | `feat!: …`, or a `BREAKING CHANGE:` footer               | major   |
 | `chore: …`, `ci: …`, `docs: …`, `refactor: …`, `test: …` | none    |
 
-`none` means the commit does not trigger a release by itself, not that it is invisible: `.releaserc.json` gives every type above its own section, so it still appears in the notes of whatever release it rides along in. A type that is not listed there — `style` and `build`, which this repository does not use — is hidden from the notes instead.
+`none` means the commit does not trigger a release by itself, not that it is invisible: the shared release config gives every type above its own section, so it still appears in the notes of whatever release it rides along in. A type that is not listed there — `style` and `build`, which this repository does not use — is hidden from the notes instead.
 
 ### Breaking changes
 
@@ -133,4 +133,4 @@ That renders as:
 - Next.js 14 is no longer supported. Upgrade to 15 or 16.
 ```
 
-Both forms depend on the `conventionalcommits` preset that `.releaserc.json` sets on **both** `@semantic-release/commit-analyzer` and `@semantic-release/release-notes-generator`, and on `conventional-changelog-conventionalcommits` staying in `release.yaml`'s `extra_plugins`. Leave the preset off the analyzer and it falls back to `angular`, which does not recognise `!`: `feat!:` then passes commitlint and yields no release at all. Keep the two in step.
+Both forms depend on the `conventionalcommits` preset, which the shared release config ([`release/release.config.cjs`](https://github.com/HarperFast/workflows/blob/main/release/release.config.cjs) in HarperFast/workflows) sets on **both** `@semantic-release/commit-analyzer` and `@semantic-release/release-notes-generator`. With the preset off the analyzer, semantic-release falls back to `angular`, which does not recognise `!`: `feat!:` then passes commitlint and yields no release at all. A local `.releaserc*` replaces the shared config, so keep that in mind before adding one.
