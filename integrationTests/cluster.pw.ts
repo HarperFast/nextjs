@@ -57,7 +57,7 @@ test('the cluster is actually replicating', async () => {
 	// A plain replicated table, so a later cache failure can be told apart from replication being down.
 	await fetch(`${nodeA.httpURL}/RigMarker/replication-probe`, {
 		method: 'PUT',
-		headers: { 'Content-Type': 'application/json', Authorization: authHeader() },
+		headers: { 'Content-Type': 'application/json', 'Authorization': authHeader() },
 		body: JSON.stringify({ node: nodeA.rigNode, at: Date.now() }),
 	});
 	await expect(async () => {

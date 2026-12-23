@@ -76,7 +76,10 @@ describe('createNextHttpHandler', () => {
 			{ basePath: '', harperVersion: '5.3.4', logger: {} }
 		);
 		const request = { url: '/x', _nodeRequest: { url: '/x' }, _nodeResponse: null } as unknown as HarperHttpRequest;
-		assert.strictEqual(handler(request, () => 'next layer'), 'next layer');
+		assert.strictEqual(
+			handler(request, () => 'next layer'),
+			'next layer'
+		);
 		assert.strictEqual(handled, false);
 	});
 

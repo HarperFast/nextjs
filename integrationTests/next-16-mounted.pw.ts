@@ -36,7 +36,7 @@ test.describe('served under a urlPath mount', () => {
 
 	test('the mount root renders over HTTP/2 with compression', async ({ harper }) => {
 		const response = await getHttp2(`https://${harper.hostname}:${SECURE_PORT}`, '/mounted', {
-			accept: 'text/html',
+			'accept': 'text/html',
 			'accept-encoding': 'gzip',
 		});
 		expect(response.status).toBe(200);

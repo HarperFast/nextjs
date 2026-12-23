@@ -2,8 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { createRequire } from 'node:module';
 
-const { withHarper, cacheHandlerPath, useCacheHandlerPath, versionedCacheHandlerPath } = createRequire(import.meta.url)('./withHarper.cjs') as {
-	withHarper(config?: Record<string, unknown>, options?: { useCache?: boolean; configDir?: string }): Record<string, unknown>;
+const { withHarper, cacheHandlerPath, useCacheHandlerPath, versionedCacheHandlerPath } = createRequire(import.meta.url)(
+	'./withHarper.cjs'
+) as {
+	withHarper(
+		config?: Record<string, unknown>,
+		options?: { useCache?: boolean; configDir?: string }
+	): Record<string, unknown>;
 	cacheHandlerPath(configDir: string): string;
 	useCacheHandlerPath(configDir: string): string;
 	versionedCacheHandlerPath(configDir: string): string;
@@ -11,7 +16,10 @@ const { withHarper, cacheHandlerPath, useCacheHandlerPath, versionedCacheHandler
 
 describe('handler paths', () => {
 	it('resolves filesystem isolation independently of the Harper-backed handlers', () => {
-		assert.match(versionedCacheHandlerPath('/app'), /node_modules.*@harperfast.*nextjs.*dist.*VersionedCacheHandler\.cjs$/);
+		assert.match(
+			versionedCacheHandlerPath('/app'),
+			/node_modules.*@harperfast.*nextjs.*dist.*VersionedCacheHandler\.cjs$/
+		);
 		assert.notEqual(versionedCacheHandlerPath('/app'), cacheHandlerPath('/app'));
 		assert.notEqual(versionedCacheHandlerPath('/app'), useCacheHandlerPath('/app'));
 	});

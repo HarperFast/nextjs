@@ -7,7 +7,11 @@ import { withBuildLock, type BuildLockDeps } from './buildLock.js';
 describe('withBuildLock', () => {
 	/** Records as Harper returns them from `table.get`: a status/buildId plus the time last written. */
 	const building = (ageMs = 0) => ({ status: 'building', buildId: null, getUpdatedTime: () => Date.now() - ageMs });
-	const success = (buildId: string, ageMs = 0) => ({ status: 'success', buildId, getUpdatedTime: () => Date.now() - ageMs });
+	const success = (buildId: string, ageMs = 0) => ({
+		status: 'success',
+		buildId,
+		getUpdatedTime: () => Date.now() - ageMs,
+	});
 	const failure = (ageMs = 0) => ({ status: 'failure', buildId: null, getUpdatedTime: () => Date.now() - ageMs });
 
 	/**
@@ -36,7 +40,11 @@ describe('withBuildLock', () => {
 	const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 	/** Build deps whose `runBuild` records that it ran and resolves with a BUILD_ID. */
-	function makeDeps(events: string[], buildId = 'new-build', getBuildId: () => string | null = () => 'on-disk'): BuildLockDeps {
+	function makeDeps(
+		events: string[],
+		buildId = 'new-build',
+		getBuildId: () => string | null = () => 'on-disk'
+	): BuildLockDeps {
 		return {
 			getBuildId,
 			runBuild: async () => {
@@ -65,9 +73,16 @@ describe('withBuildLock', () => {
 			['put:building', 'build', 'put:success'],
 			'claims (building) before building and records success (with the new BUILD_ID) after'
 		);
-		assert.deepStrictEqual(table.puts.map((p) => p.value.status), ['building', 'success']);
+		assert.deepStrictEqual(
+			table.puts.map((p) => p.value.status),
+			['building', 'success']
+		);
 		assert.strictEqual(table.puts[1].value.buildId, 'abc123', 'stores the BUILD_ID returned by the build');
-		assert.deepStrictEqual(table.puts.map((p) => p.key), ['test-app', 'test-app'], 'keyed by appName');
+		assert.deepStrictEqual(
+			table.puts.map((p) => p.key),
+			['test-app', 'test-app'],
+			'keyed by appName'
+		);
 	});
 
 	it('waits without building when another worker holds a fresh claim, returning once it succeeds', async () => {
@@ -173,7 +188,11 @@ describe('withBuildLock', () => {
 
 		finishBuild();
 		await done;
-		assert.strictEqual(events.at(-1), 'put:success', 'the terminal record is the last write — no heartbeat re-stamp after it');
+		assert.strictEqual(
+			events.at(-1),
+			'put:success',
+			'the terminal record is the last write — no heartbeat re-stamp after it'
+		);
 		assert.strictEqual(table.puts.at(-1)?.value.buildId, 'hb-id');
 	});
 });

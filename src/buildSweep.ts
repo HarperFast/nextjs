@@ -78,9 +78,7 @@ function defaultSleep(ms: number): Promise<void> {
  */
 export async function sweepOtherBuilds(currentBuildId: string, deps: BuildSweepDeps = {}): Promise<number> {
 	const databases = deps.databases ?? (globalThis as { databases?: typeof DatabasesType }).databases;
-	const scope = databases
-		? (databases as unknown as Record<string, Record<string, unknown>>)[DATABASE]
-		: undefined;
+	const scope = databases ? (databases as unknown as Record<string, Record<string, unknown>>)[DATABASE] : undefined;
 	const table = scope?.[USE_CACHE_TABLE] as SweepTable<KeyRow> | undefined;
 	const buildInfo = scope?.[BUILD_INFO_TABLE] as SweepTable<BuildRow> | undefined;
 	if (!table || !buildInfo) return 0;
@@ -113,6 +111,8 @@ export async function sweepOtherBuilds(currentBuildId: string, deps: BuildSweepD
 	}
 
 	const logger = deps.logger ?? (globalThis as { logger?: BuildSweepDeps['logger'] }).logger ?? console;
-	logger.info?.(`[UseCacheHandler] deleted ${deleted} "use cache" entries from builds other than ${[...keep].join(', ')}`);
+	logger.info?.(
+		`[UseCacheHandler] deleted ${deleted} "use cache" entries from builds other than ${[...keep].join(', ')}`
+	);
 	return deleted;
 }

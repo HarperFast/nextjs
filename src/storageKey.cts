@@ -37,7 +37,10 @@ export function toStorageKey(cacheKey: string): string {
 	// Truncate by BYTES on a character boundary. Slicing by .length would overshoot on
 	// multi-byte input, and slicing mid-codepoint could re-encode differently on another
 	// node — two nodes must derive the same key for the same entry.
-	const truncated = Buffer.from(cacheKey, 'utf8').subarray(0, budget).toString('utf8').replace(/\uFFFD+$/, '');
+	const truncated = Buffer.from(cacheKey, 'utf8')
+		.subarray(0, budget)
+		.toString('utf8')
+		.replace(/\uFFFD+$/, '');
 
 	return `${truncated}${KEY_HASH_SEPARATOR}${digest}`;
 }

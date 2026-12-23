@@ -1,7 +1,12 @@
 import { describe, it, after, before } from 'node:test';
 import assert from 'node:assert';
 import { createRequire } from 'node:module';
-import { createServer as createHttpServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
+import {
+	createServer as createHttpServer,
+	request as httpRequest,
+	type IncomingMessage,
+	type ServerResponse,
+} from 'node:http';
 import { connect, constants, createServer as createHttp2Server, type Http2Server } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import { gunzipSync } from 'node:zlib';
@@ -242,7 +247,7 @@ describe('stripHttp2PseudoHeaders', () => {
 			':path': '/api/echo?q=1',
 			':authority': 'example.test:9927',
 			':scheme': 'https',
-			accept: '*/*',
+			'accept': '*/*',
 		};
 		stripHttp2PseudoHeaders(headers);
 		assert.deepStrictEqual(headers, { accept: '*/*', host: 'example.test:9927' });
@@ -250,7 +255,7 @@ describe('stripHttp2PseudoHeaders', () => {
 	});
 
 	it('keeps an explicit host', () => {
-		const headers: Record<string, string> = { ':authority': 'a.test', host: 'b.test' };
+		const headers: Record<string, string> = { ':authority': 'a.test', 'host': 'b.test' };
 		stripHttp2PseudoHeaders(headers);
 		assert.deepStrictEqual(headers, { host: 'b.test' });
 	});

@@ -19,7 +19,12 @@ export function adaptHttp2ForNext(
 	const headers: IncomingHttpHeaders = {};
 	for (const name in http2Headers) {
 		if (name === '__proto__') {
-			Object.defineProperty(headers, name, { value: http2Headers[name], configurable: true, enumerable: true, writable: true });
+			Object.defineProperty(headers, name, {
+				value: http2Headers[name],
+				configurable: true,
+				enumerable: true,
+				writable: true,
+			});
 		} else if (name[0] !== ':') {
 			headers[name] = http2Headers[name];
 		}

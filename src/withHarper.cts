@@ -54,7 +54,9 @@ export function withHarper(config: NextConfig = {}, options: WithHarperOptions =
 	// difficult.
 
 	if (options.useCache && !options.configDir) {
-		throw new Error('withHarper(): `configDir` is required when `useCache` is enabled — pass `__dirname` or `import.meta.dirname`.');
+		throw new Error(
+			'withHarper(): `configDir` is required when `useCache` is enabled — pass `__dirname` or `import.meta.dirname`.'
+		);
 	}
 
 	const cacheHandlers = options.useCache

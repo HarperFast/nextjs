@@ -5,7 +5,7 @@ const { test, expect } = fixture('next-16', { http: { http2: true, mtls: false }
 
 test('home page renders over HTTP/2', async ({ harper }) => {
 	const response = await getHttp2(`https://${harper.hostname}:${SECURE_PORT}`, '/', {
-		accept: 'text/html',
+		'accept': 'text/html',
 		'accept-encoding': 'gzip',
 	});
 	expect(response.status).toBe(200);

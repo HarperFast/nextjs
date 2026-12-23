@@ -23,7 +23,7 @@ test('a reachable flush lets the build child see writes committed before the bui
 
 test('Harper still accepts writes after the build', async ({ request, harper }) => {
 	const headers = {
-		authorization: `Basic ${Buffer.from(`${harper.admin.username}:${harper.admin.password}`).toString('base64')}`,
+		'authorization': `Basic ${Buffer.from(`${harper.admin.username}:${harper.admin.password}`).toString('base64')}`,
 		'content-type': 'application/json',
 	};
 

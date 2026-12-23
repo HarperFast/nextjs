@@ -58,17 +58,17 @@ export default withHarper({
 ```
 
 > [!WARNING]
-> **Declare `rest` (and any `jsResource`) *before* this plugin.** The plugin registers an HTTP handler that claims every path, so anything declared after it is shadowed by Next.js:
+> **Declare `rest` (and any `jsResource`) _before_ this plugin.** The plugin registers an HTTP handler that claims every path, so anything declared after it is shadowed by Next.js:
 >
 > ```yaml
-> rest: true            # must come first
+> rest: true # must come first
 >
 > graphqlSchema:
 >   files: 'schema.graphql'
 > jsResource:
 >   files: 'resources.js'
 >
-> '@harperfast/nextjs':  # last, so it only handles what is left
+> '@harperfast/nextjs': # last, so it only handles what is left
 >   package: '@harperfast/nextjs'
 > ```
 >
@@ -343,10 +343,10 @@ Namespaces are retained, including after dropping an app. Debug startup logs ide
 > [!IMPORTANT]
 > Next.js has **two** cache-handler interfaces and they are configured separately.
 >
-> | Next.js config | Interface | Backs |
-> | --- | --- | --- |
-> | `cacheHandler` | `CacheHandler` (incremental cache) | ISR, the Data Cache, `unstable_cache` |
-> | `cacheHandlers` | `CacheHandler` (`use cache`) | the [`'use cache'`](https://nextjs.org/docs/app/api-reference/directives/use-cache) directive |
+> | Next.js config  | Interface                          | Backs                                                                                         |
+> | --------------- | ---------------------------------- | --------------------------------------------------------------------------------------------- |
+> | `cacheHandler`  | `CacheHandler` (incremental cache) | ISR, the Data Cache, `unstable_cache`                                                         |
+> | `cacheHandlers` | `CacheHandler` (`use cache`)       | the [`'use cache'`](https://nextjs.org/docs/app/api-reference/directives/use-cache) directive |
 >
 > Setting only `cacheHandler` leaves `'use cache'` entries in Next.js's built-in in-memory handler — per-worker, lost on restart, and invisible to the rest of the cluster. Apps using `cacheComponents` / `'use cache'` need [`useCache`](#use-cache) as well.
 
@@ -420,11 +420,11 @@ export async function POST(request) {
 
 On Next.js 16, pick the form that matches what you want the next visitor to get:
 
-| Call | Effect |
-| --- | --- |
+| Call                                             | Effect                                                                                                                                 |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `revalidateTag(tag, 'max')` (or another profile) | Stale now: the cached response is served once more while it regenerates in the background. Expires when the profile's `expire` passes. |
-| `revalidateTag(tag)`, `updateTag(tag)` | Expired now: the next request blocks on a fresh render. The one-argument `revalidateTag` is deprecated by Next.js. |
-| `revalidatePath(path)` | Expired now, for the route's implicit tags. |
+| `revalidateTag(tag)`, `updateTag(tag)`           | Expired now: the next request blocks on a fresh render. The one-argument `revalidateTag` is deprecated by Next.js.                     |
+| `revalidatePath(path)`                           | Expired now, for the route's implicit tags.                                                                                            |
 
 `updateTag` reaches the handlers the same way the one-argument `revalidateTag` does.
 
@@ -458,10 +458,10 @@ Both handlers persist the `revalidate` and `expire` Next.js supplies for each en
 
 For the `'use cache'` handler this is load-bearing, not a nicety. Cache lives travel on the entry itself, so a row stored without them reads back as `revalidate: 0`, Next.js treats it as immediately stale, and the entry is regenerated on **every single read** — a cache that stores faithfully and never serves. Measured on a two-node cluster, the same key read ten times from the non-writing node:
 
-| Build | Regenerations per 10 reads |
-| --- | --- |
-| Without persisted cache lives | 10 / 10 |
-| With persisted cache lives | 0 / 10 |
+| Build                         | Regenerations per 10 reads |
+| ----------------------------- | -------------------------- |
+| Without persisted cache lives | 10 / 10                    |
+| With persisted cache lives    | 0 / 10                     |
 
 The legacy incremental-cache handler persists them too, but there the effect is not observable: a `FETCH` entry carries its own `revalidate` inside the cached value, and route cache lives come from the build-time prerender manifest, which ships with `.next` to every node. The columns are stored for consistency and for entry classes that carry neither, not because a measured failure demanded it.
 
@@ -469,7 +469,7 @@ The legacy incremental-cache handler persists them too, but there the effect is 
 
 Invalidation follows Next.js's own semantics. `revalidateTag(tag)` and `updateTag(tag)` expire matching entries immediately. `revalidateTag(tag, profile)` (for example `'max'`) marks them stale now, so they are served while regenerating in the background, and expires them once the profile's `expire` has passed.
 
-1. `revalidateTag` writes one row per tag to `nextjs_cache_invalidation` (a *tombstone*, holding the tag's `stale` and `expired` times) and updates an in-memory map in the calling worker.
+1. `revalidateTag` writes one row per tag to `nextjs_cache_invalidation` (a _tombstone_, holding the tag's `stale` and `expired` times) and updates an in-memory map in the calling worker.
 2. Every other Harper worker subscribes to that table and updates its own map when the row is replicated — typically within milliseconds. The map is mirrored into Next.js's own tags manifest, so Next's in-process checks agree with it.
 3. On the next `cache.get()`, an entry written before the invalidation is withheld if the tag has expired. If the tag is only stale, it is handed to Next.js to serve stale while regenerating wherever Next.js supports that (Next.js 16 for pages, route handlers and `fetch`; the `'use cache'` handler always). Otherwise it is withheld.
 4. A worker that restarts rebuilds its map from the tombstones, so an invalidation survives the process that issued it.
@@ -493,11 +493,11 @@ Harper pushes invalidations to every worker via table replication, so the `refre
 
 Enabling the cache handler adds these tables to the `harperfast_nextjs` database:
 
-| Table | Purpose |
-| --- | --- |
-| `nextjs_isr_cache` | One row per cached ISR/Data Cache entry. `id` is the application's name, a `:`, and Next.js's cache key, truncated with a hash when long; a handler that cannot tell its application caches nothing. Stores `data` (the Next.js `IncrementalCacheValue`), `tags` (indexed), the entry's `revalidate`/`expire`, and `lastModified`. |
-| `nextjs_use_cache` | One row per `'use cache'` entry. Stores `value` (the rendered bytes as a `Blob`), `tags` (indexed), `timestamp`, and the entry's `stale`/`revalidate`/`expire`. |
-| `nextjs_cache_invalidation` | One row per invalidated tag. `id` is the tag itself; `timestamp` is when `revalidateTag` was called; `stale`/`expired` are the tag's invalidation in Next.js's terms; `lapsesAt` is when the row expires, which is later than any entry it invalidates. |
+| Table                       | Purpose                                                                                                                                                                                                                                                                                                                            |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nextjs_isr_cache`          | One row per cached ISR/Data Cache entry. `id` is the application's name, a `:`, and Next.js's cache key, truncated with a hash when long; a handler that cannot tell its application caches nothing. Stores `data` (the Next.js `IncrementalCacheValue`), `tags` (indexed), the entry's `revalidate`/`expire`, and `lastModified`. |
+| `nextjs_use_cache`          | One row per `'use cache'` entry. Stores `value` (the rendered bytes as a `Blob`), `tags` (indexed), `timestamp`, and the entry's `stale`/`revalidate`/`expire`.                                                                                                                                                                    |
+| `nextjs_cache_invalidation` | One row per invalidated tag. `id` is the tag itself; `timestamp` is when `revalidateTag` was called; `stale`/`expired` are the tag's invalidation in Next.js's terms; `lapsesAt` is when the row expires, which is later than any entry it invalidates.                                                                            |
 
 > [!NOTE]
 > A table's `expiration` is fixed when the table is created — changing it in `schema.graphql` does not migrate an existing table. Verify with `describe_table` after upgrading; an instance created before a change will still report the old value. Tombstone lifetimes take a cache table's actual expiration into account when it is longer than a year, so they stay correct either way.

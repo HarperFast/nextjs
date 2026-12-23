@@ -283,7 +283,10 @@ function scheduleOldBuildSweep(scope: Scope) {
 	if (workerIndex !== undefined && workerIndex !== 0) return;
 	setTimeout(() => {
 		sweepOtherBuilds(buildId).catch((error) => {
-			scope.logger.error?.('Failed to delete "use cache" entries from earlier builds; they are left to expire: ', error);
+			scope.logger.error?.(
+				'Failed to delete "use cache" entries from earlier builds; they are left to expire: ',
+				error
+			);
 		});
 	}, OLD_BUILD_SWEEP_DELAY_MS).unref();
 }
@@ -295,8 +298,8 @@ async function build(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 	await withBuildLock(scope, {
 		getBuildId: () => getBuildId(scope),
 		runBuild: () => runNextBuild(scope, config, next),
-		table: (harper.databases as unknown as Record<string, Record<string, BuildInfoTable> | undefined>)
-			.harperfast_nextjs?.nextjs_build_info,
+		table: (harper.databases as unknown as Record<string, Record<string, BuildInfoTable> | undefined>).harperfast_nextjs
+			?.nextjs_build_info,
 	});
 }
 
@@ -319,7 +322,10 @@ async function runNextBuild(scope: Scope, config: NextPluginConfig, next: NextPa
 		try {
 			await harper.flushDatabases();
 		} catch (error) {
-			scope.logger.warn?.('Failed to flush databases before build; static pages may not see the most recent writes: ', error);
+			scope.logger.warn?.(
+				'Failed to flush databases before build; static pages may not see the most recent writes: ',
+				error
+			);
 		}
 	} else {
 		scope.logger.warn?.(
@@ -394,7 +400,10 @@ function readBasePath(scope: Scope): string | undefined {
 		const manifest = JSON.parse(readFileSync(join(scope.directory, '.next', 'routes-manifest.json'), 'utf8'));
 		return typeof manifest.basePath === 'string' ? manifest.basePath : '';
 	} catch (error) {
-		scope.logger.warn?.('Could not read basePath from .next/routes-manifest.json; pages will not reload when a server action is missing: ', error);
+		scope.logger.warn?.(
+			'Could not read basePath from .next/routes-manifest.json; pages will not reload when a server action is missing: ',
+			error
+		);
 		return undefined;
 	}
 }
@@ -402,7 +411,7 @@ function readBasePath(scope: Scope): string | undefined {
 async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) {
 	scope.logger.debug?.(`Serving Next.js application at ${scope.directory}`);
 	const cacheBindings = !config.dev
-		? createRequire(import.meta.url)('./versionedCache.cjs') as typeof import('./versionedCache.cjs')
+		? (createRequire(import.meta.url)('./versionedCache.cjs') as typeof import('./versionedCache.cjs'))
 		: undefined;
 	cacheBindings?.markProductionCache(join(scope.directory, '.next', 'server'));
 	const cacheBinding = await cacheBindings?.bindVersionedCache(scope.directory, config.cacheDirectory);
@@ -414,14 +423,24 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 			app = next.server({ dir: scope.directory, dev: config.dev });
 			break;
 		case 15:
-			app = next.server({ dir: scope.directory, dev: config.dev, ...(config.bundler === 'turbopack' && { turbopack: true }) });
+			app = next.server({
+				dir: scope.directory,
+				dev: config.dev,
+				...(config.bundler === 'turbopack' && { turbopack: true }),
+			});
 			break;
 		case 16:
-			app = next.server({ dir: scope.directory, dev: config.dev, ...(config.bundler === 'webpack' && { webpack: true }) });
+			app = next.server({
+				dir: scope.directory,
+				dev: config.dev,
+				...(config.bundler === 'webpack' && { webpack: true }),
+			});
 			break;
 	}
 
-	const cacheNamespaces = createRequire(import.meta.url)('./cacheNamespace.cjs') as typeof import('./cacheNamespace.cjs');
+	const cacheNamespaces = createRequire(import.meta.url)(
+		'./cacheNamespace.cjs'
+	) as typeof import('./cacheNamespace.cjs');
 	const cacheNamespace = cacheNamespaces.registerCacheNamespace(scope.directory, scope.appName);
 	let nextConfig: { basePath?: string; cacheHandler?: string; distDir?: string } | undefined;
 	try {
@@ -432,7 +451,10 @@ async function serve(scope: Scope, config: NextPluginConfig, next: NextPackage) 
 		nextConfig = typeof renderer?.getServer === 'function' ? (await renderer.getServer()).nextConfig : undefined;
 		if (cacheBindings) {
 			if (nextConfig) cacheBindings.assertVersionedCacheConfig(scope.directory, nextConfig, cacheBinding);
-			else if (cacheBinding) throw new Error(`Cannot verify versioned cache configuration for Next.js ${next.version}: unsupported server shape`);
+			else if (cacheBinding)
+				throw new Error(
+					`Cannot verify versioned cache configuration for Next.js ${next.version}: unsupported server shape`
+				);
 			if (cacheBinding) await cacheBindings.assertVersionedCacheBuild(cacheBinding);
 		}
 	} catch (error) {

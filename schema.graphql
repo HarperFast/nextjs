@@ -50,7 +50,8 @@ type NextUseCache @table(database: "harperfast_nextjs", table: "nextjs_use_cache
 # Reads compare entries against these rows, so a row must outlive every entry it invalidates. Each is
 # written with a per-record expiry of `lapsesAt` — the longest cache-table expiration plus a margin —
 # which outlasts the table's own `expiration`. See tombstoneLifetimeMs in src/cacheInvalidation.cts.
-type NextCacheInvalidation @table(database: "harperfast_nextjs", table: "nextjs_cache_invalidation", expiration: 604800) {
+type NextCacheInvalidation
+	@table(database: "harperfast_nextjs", table: "nextjs_cache_invalidation", expiration: 604800) {
 	id: String @primaryKey
 	timestamp: Long
 	stale: Long
