@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   ci:
-    uses: HarperFast/workflows/.github/workflows/plugin-ci.yaml@5c6450a3408d7e51749fed162f2acede2a5a79a4 # pre-v1.0.0 (HarperFast/workflows#1)
+    uses: HarperFast/workflows/.github/workflows/plugin-ci.yaml@a3421d7e70a822410f24aadc06370bfdedd43ad7 # pre-v1.0.0 (HarperFast/workflows#1)
     permissions:
       contents: read
     with:
@@ -23,7 +23,7 @@ jobs:
 
   release:
     needs: ci
-    uses: HarperFast/workflows/.github/workflows/npm-release.yaml@5c6450a3408d7e51749fed162f2acede2a5a79a4 # pre-v1.0.0 (HarperFast/workflows#1)
+    uses: HarperFast/workflows/.github/workflows/npm-release.yaml@a3421d7e70a822410f24aadc06370bfdedd43ad7 # pre-v1.0.0 (HarperFast/workflows#1)
     permissions:
       contents: write # version commit, tag and GitHub release
       issues: write # release comments on issues
